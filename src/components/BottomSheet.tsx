@@ -365,6 +365,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
   const handleYooKassaCheckout = async () => {
     if (!pendingOrder || submittingOrder) return;
     setSubmittingOrder(true);
+    setValidationError(null);
     try {
       await createPendingOrder({
         orderId: pendingOrder.orderId,
@@ -393,11 +394,15 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
       if (data && data.payment_url) {
         window.location.href = data.payment_url;
       } else {
-        onToast('Не удалось создать платёж ЮKassa');
-        setSubmittingOrder(false);
+        const errMessage = data?.error || 'Не удалось создать платёж ЮKassa';
+        setValidationError(errMessage);
+        onToast(errMessage);
       }
-    } catch {
-      onToast('Ошибка сети при создании платежа');
+    } catch (err: any) {
+      const errMessage = err?.message || 'Ошибка сети при создании платежа ЮKassa';
+      setValidationError(errMessage);
+      onToast(errMessage);
+    } finally {
       setSubmittingOrder(false);
     }
   };
@@ -609,6 +614,13 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
             </span>
           </div>
         </div>
+
+        {validationError && (
+          <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/35 text-xs text-rose-200 flex items-start gap-2">
+            <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+            <span>{validationError}</span>
+          </div>
+        )}
 
         <div className="space-y-2.5 pt-1">
           <button
