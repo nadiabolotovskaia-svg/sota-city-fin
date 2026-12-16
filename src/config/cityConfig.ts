@@ -12,7 +12,7 @@ export const CITY_CONFIG = {
   HEX_RADIUS: 38,
   HEX_GAP_RATIO: 0.03,
   CURRENT_USER_ID: 'resident_you',
-  TELEGRAM_BOT_USERNAME: 'YourBotUsername',
+  TELEGRAM_BOT_USERNAME: 'sota_city_fin_bot',
 } as const;
 
 export interface TelegramUser {

@@ -84,6 +84,27 @@ function makeTelegramAvatar(letter: string): string {
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
 }
 
+function parseTelegramUserFromSearch(search: string): TelegramUser | null {
+  try {
+    const params = new URLSearchParams(search);
+    const rawId = params.get('tg_id')?.trim();
+    if (!rawId) return null;
+    const rawUsername = params.get('username')?.trim().replace(/^@+/, '') ?? '';
+    const rawName = params.get('name')?.trim() ?? '';
+    const username = rawUsername || rawName.replace(/\s+/g, '_') || `id${rawId}`;
+    const firstName = rawName || username;
+    const letter = (firstName || username || 'T').charAt(0).toUpperCase();
+    return {
+      id: rawId,
+      username,
+      firstName,
+      avatarUrl: makeTelegramAvatar(letter),
+    };
+  } catch {
+    return null;
+  }
+}
+
 async function hashMasterKey(raw: string): Promise<string> {
   const normalized = raw.trim().toUpperCase();
   if (typeof crypto !== 'undefined' && crypto.subtle) {
@@ -156,7 +177,14 @@ export default function App() {
     return CITY_CONFIG.INITIAL_UNLOCKED;
   });
 
+  const urlAuthUserRef = useRef<TelegramUser | null>(
+    typeof window !== 'undefined' ? parseTelegramUserFromSearch(window.location.search) : null
+  );
+
   const [telegramUser, setTelegramUser] = useState<TelegramUser | null>(() => {
+    if (urlAuthUserRef.current) {
+      return urlAuthUserRef.current;
+    }
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
       if (saved) {
@@ -239,7 +267,6 @@ export default function App() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [helpOpen, setHelpOpen] = useState(false);
-  const [isTestMode, setIsTestMode] = useState(true);
   const [hidePendingPhotosOnMap, setHidePendingPhotosOnMap] = useState<boolean>(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
@@ -285,6 +312,22 @@ export default function App() {
       // Ignore storage errors
     }
 
+    const redirectedUser = urlAuthUserRef.current;
+    if (redirectedUser && typeof window !== 'undefined') {
+      urlAuthUserRef.current = null;
+      try {
+        const url = new URL(window.location.href);
+        url.searchParams.delete('tg_id');
+        url.searchParams.delete('username');
+        url.searchParams.delete('name');
+        const nextUrl = `${url.pathname}${url.search}${url.hash}`;
+        window.history.replaceState(null, '', nextUrl);
+      } catch {
+        // Ignore history API restrictions
+      }
+      setToast(t.toasts.loggedInAs(redirectedUser.username));
+    }
+
     (async () => {
       const [settingsRes, cellsRes] = await Promise.all([
         fetchCitySettings(),
@@ -325,12 +368,13 @@ export default function App() {
         setProfiles(merged);
       }
 
-      if (telegramUser) {
-        const { freeTrialUsed } = await syncUserLogin(telegramUser);
+      const activeUser = redirectedUser ?? telegramUser;
+      if (activeUser) {
+        const { freeTrialUsed } = await syncUserLogin(activeUser);
         if (!active) return;
         if (freeTrialUsed) {
           setUsedTrialTelegramIds((prev) =>
-            prev.includes(telegramUser.id) ? prev : [...prev, telegramUser.id]
+            prev.includes(activeUser.id) ? prev : [...prev, activeUser.id]
           );
         }
       }
@@ -1081,22 +1125,10 @@ export default function App() {
         );
       }
     });
-    showToast(t.toasts.loggedInAsUser);
-  }, [lang, showToast, t.toasts.loggedInAsUser]);
+    showToast(t.toasts.loggedInAs(user.username));
+  }, [lang, showToast, t.toasts]);
 
   const botAuthUrl = `https://t.me/${CITY_CONFIG.TELEGRAM_BOT_USERNAME}?start=auth`;
-
-  const handleBotAuthClick = useCallback(() => {
-    if (
-      !isTestMode &&
-      CITY_CONFIG.TELEGRAM_BOT_USERNAME &&
-      CITY_CONFIG.TELEGRAM_BOT_USERNAME !== 'YourBotUsername'
-    ) {
-      window.open(botAuthUrl, '_blank', 'noopener,noreferrer');
-      return;
-    }
-    handleTestLogin();
-  }, [botAuthUrl, handleTestLogin, isTestMode]);
 
   const handleLogout = useCallback(() => {
     setTelegramUser(null);
@@ -1602,24 +1634,22 @@ export default function App() {
                   </button>
                 </div>
 
-                <label className="flex items-center justify-between text-xs text-slate-300 pt-1 cursor-pointer">
-                  <span>{t.adminPanel.testModeLabel}</span>
-                  <input
-                    type="checkbox"
-                    checked={isTestMode}
-                    onChange={(e) => setIsTestMode(e.target.checked)}
-                    className="accent-amber-400 w-4 h-4"
-                  />
-                </label>
-
-                <div className="flex items-center gap-2 pt-1">
+                <div className="flex flex-wrap items-center gap-2 pt-1">
                   <button
                     type="button"
                     onClick={handleSimulateReferral}
-                    className="flex-1 min-h-[40px] px-3 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-xs font-semibold flex items-center justify-center gap-1.5"
+                    className="flex-1 min-w-[140px] min-h-[40px] px-3 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-xs font-semibold flex items-center justify-center gap-1.5"
                   >
                     <UserPlus className="w-4 h-4 shrink-0" />
                     <span className="truncate">{t.adminPanel.simulateReferral}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleTestLogin}
+                    className="min-h-[40px] px-3 rounded-xl bg-[#2AABEE]/15 hover:bg-[#2AABEE]/25 border border-[#2AABEE]/30 text-[#60C6F7] text-xs font-semibold flex items-center justify-center gap-1.5 shrink-0"
+                  >
+                    <Send className="w-3.5 h-3.5 shrink-0" />
+                    <span>{t.adminPanel.testLoginBtn}</span>
                   </button>
                   <button
                     type="button"
@@ -2207,15 +2237,15 @@ export default function App() {
                   </p>
                 </div>
 
-                <button
-                  type="button"
-                  data-auth-url={botAuthUrl}
-                  onClick={handleBotAuthClick}
+                <a
+                  href={botAuthUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
                   className="w-full min-h-[48px] px-4 rounded-xl bg-[#2AABEE] hover:bg-[#229ED9] text-white font-bold text-sm flex items-center justify-center gap-2 active:scale-[0.98] transition-transform shadow-lg"
                 >
                   <Send className="w-4 h-4 shrink-0" />
                   <span>{t.loginModal.botLoginBtn}</span>
-                </button>
+                </a>
               </div>
             )}
           </section>
@@ -2384,7 +2414,6 @@ export default function App() {
         multiSelectedIds={multiSelectedIds}
         telegramUser={telegramUser}
         currentUserId={currentUserId}
-        isTestMode={isTestMode}
         hidePendingPhotos={hidePendingPhotosOnMap}
         lang={lang}
         onClose={() => setSheetOpen(false)}

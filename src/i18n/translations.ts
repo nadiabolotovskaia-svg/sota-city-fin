@@ -94,7 +94,7 @@ export interface Translations {
     close: string;
     subscribersTitle: string;
     update: string;
-    testModeLabel: string;
+    testLoginBtn: string;
     simulateReferral: string;
     reset: string;
     moderationTitle: string;
@@ -155,7 +155,6 @@ export interface Translations {
     totalFor30Days: string;
     payInBotBtn: string;
     checkPaymentBtn: string;
-    simulateBotPayBtn: string;
     founderBadge: string;
     founderLockNote: string;
     openTelegram: string;
@@ -220,7 +219,7 @@ export interface Translations {
     claimFirstReferral: string;
     referralAdded: (days: number) => string;
     referralLimitReached: (maxDays: number) => string;
-    loggedInAsUser: string;
+    loggedInAs: (username: string) => string;
     loggedOut: string;
     resetDone: string;
     referralCopied: string;
@@ -344,7 +343,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       close: 'Закрыть панель',
       subscribersTitle: 'Подписчики (открытые соты)',
       update: 'Обновить',
-      testModeLabel: 'Тестовый режим оплаты бота',
+      testLoginBtn: 'Тестовый вход (@user)',
       simulateReferral: 'Симулировать реферала (+10 дн.)',
       reset: 'Сброс',
       moderationTitle: 'Модерация изменений',
@@ -408,7 +407,6 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       totalFor30Days: 'Итого за 30 дней',
       payInBotBtn: 'Оплатить в Telegram-боте →',
       checkPaymentBtn: 'Я уже оплатил (Проверить статус)',
-      simulateBotPayBtn: 'Симулировать оплату от бота',
       founderBadge: 'Ячейка основателя #0',
       founderLockNote: 'Центральная сота проекта закреплена за основателем и не продаётся.',
       openTelegram: 'Перейти в Telegram',
@@ -488,7 +486,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
         `Друг присоединился! Начислено +${days} дней к вашим сотам.`,
       referralLimitReached: (maxDays) =>
         `Достигнут лимит реферального бонуса (+${maxDays} дн.).`,
-      loggedInAsUser: 'Вы вошли как @user через Telegram.',
+      loggedInAs: (username) => `Вы вошли как @${username} через Telegram.`,
       loggedOut: 'Вы вышли из аккаунта Telegram.',
       resetDone: 'Карта и профиль сброшены к исходному состоянию.',
       referralCopied: 'Реферальная ссылка скопирована! +10 дней за каждого друга.',
@@ -496,7 +494,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       loginForTrialAction:
         'Войдите через Telegram, чтобы занять соту бесплатно на 10 дней.',
       paymentNotConfirmed: (orderId) =>
-        `Оплата по заказу #${orderId} ещё не поступила от бота. Оплатите в Telegram или используйте симуляцию.`,
+        `Оплата по заказу #${orderId} ещё не подтверждена ботом. Завершите оплату в Telegram-боте и нажмите проверку ещё раз.`,
     },
     validation: {
       nameRequired: 'Введите имя или название',
@@ -619,7 +617,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       close: 'Close panel',
       subscribersTitle: 'Subscribers (unlocked cells)',
       update: 'Update',
-      testModeLabel: 'Bot payment test mode',
+      testLoginBtn: 'Test login (@user)',
       simulateReferral: 'Simulate referral (+10d)',
       reset: 'Reset',
       moderationTitle: 'Change Moderation',
@@ -683,7 +681,6 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       totalFor30Days: 'Total for 30 days',
       payInBotBtn: 'Pay in Telegram bot →',
       checkPaymentBtn: 'I have paid (Check status)',
-      simulateBotPayBtn: 'Simulate bot payment',
       founderBadge: 'Founder Cell #0',
       founderLockNote: 'The central project cell is reserved for the founder and is not for sale.',
       openTelegram: 'Open Telegram',
@@ -757,14 +754,14 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       claimFirstReferral: 'Claim at least one cell on the map first to receive a bonus.',
       referralAdded: (days) => `Friend joined! Added +${days} days to your cells.`,
       referralLimitReached: (maxDays) => `Referral bonus limit reached (+${maxDays}d).`,
-      loggedInAsUser: 'Logged in as @user via Telegram.',
+      loggedInAs: (username) => `Logged in as @${username} via Telegram.`,
       loggedOut: 'Logged out of Telegram.',
       resetDone: 'Map and profile reset to initial state.',
       referralCopied: 'Referral link copied! +10 days for every friend.',
       photoUpdated: 'Photo updated and sent for moderation.',
       loginForTrialAction: 'Log in via Telegram to claim a cell free for 10 days.',
       paymentNotConfirmed: (orderId) =>
-        `Payment for order #${orderId} has not been confirmed by the bot yet. Pay in Telegram or use simulation.`,
+        `Payment for order #${orderId} has not been confirmed by the bot yet. Complete payment in the Telegram bot and check again.`,
     },
     validation: {
       nameRequired: 'Please enter a name or title',

@@ -3,7 +3,6 @@ import {
   AlertTriangle,
   ArrowLeft,
   Check,
-  CheckCircle2,
   Clock,
   Copy,
   ExternalLink,
@@ -30,7 +29,6 @@ import { Language, TRANSLATIONS } from '../i18n/translations';
 import {
   checkOrderStatus,
   createPendingOrder,
-  markOrderPaid,
   uploadCellImage,
 } from '../lib/supabase';
 
@@ -70,7 +68,6 @@ interface BottomSheetProps {
   multiSelectedIds: number[];
   telegramUser: TelegramUser | null;
   currentUserId: string | null;
-  isTestMode: boolean;
   hidePendingPhotos?: boolean;
   lang?: Language;
   onClose: () => void;
@@ -127,7 +124,6 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
   multiSelectedIds,
   telegramUser,
   currentUserId,
-  isTestMode,
   hidePendingPhotos = true,
   lang = 'ru',
   onClose,
@@ -382,18 +378,6 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
     }
   };
 
-  const handleSimulateBotPayment = async () => {
-    if (!pendingOrder || submittingOrder) return;
-    setSubmittingOrder(true);
-    try {
-      await markOrderPaid(pendingOrder.orderId);
-      onClaim({ ...pendingOrder.payload, orderId: pendingOrder.orderId });
-      resetForm();
-    } finally {
-      setSubmittingOrder(false);
-    }
-  };
-
   const renderClaimForm = (heading: string, subtitle: string) => (
     <div className="space-y-4">
       <div>
@@ -622,17 +606,6 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
             <RefreshCw className={`w-3.5 h-3.5 ${checkingStatus ? 'animate-spin' : ''}`} />
             <span>{t.sheet.checkPaymentBtn}</span>
           </button>
-
-          {isTestMode && (
-            <button
-              type="button"
-              onClick={handleSimulateBotPayment}
-              className="w-full min-h-[44px] rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 font-semibold text-xs flex items-center justify-center gap-2 active:scale-[0.98] transition-transform"
-            >
-              <CheckCircle2 className="w-4 h-4" />
-              <span>{t.sheet.simulateBotPayBtn}</span>
-            </button>
-          )}
         </div>
       </div>
     );
