@@ -362,19 +362,43 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
     });
   };
 
-  const handleCheckPaymentStatus = async () => {
-    if (!pendingOrder || checkingStatus) return;
-    setCheckingStatus(true);
+  const handleYooKassaCheckout = async () => {
+    if (!pendingOrder || submittingOrder) return;
+    setSubmittingOrder(true);
     try {
-      const remoteStatus = await checkOrderStatus(pendingOrder.orderId);
-      if (remoteStatus === 'paid' || pendingOrder.confirmedByBot) {
-        onClaim({ ...pendingOrder.payload, orderId: pendingOrder.orderId });
-        resetForm();
+      await createPendingOrder({
+        orderId: pendingOrder.orderId,
+        telegramId: telegramUser?.id ?? null,
+        cellIds: pendingOrder.payload.cellIds,
+        amountRub: pendingOrder.totalRub,
+        channelName: pendingOrder.payload.name,
+        handle: pendingOrder.payload.handle,
+        category: pendingOrder.payload.category,
+        description: pendingOrder.payload.description,
+        photoUrl: pendingOrder.payload.photoUrl,
+      });
+
+      const res = await fetch('https://old-cloud-d04e.bolotov-andrei.workers.dev/create-payment', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          order_id: pendingOrder.orderId,
+          user_id: telegramUser?.id || currentUserId || 'guest',
+          cell_ids: pendingOrder.payload.cellIds,
+          amount_rub: pendingOrder.totalRub,
+          payload: pendingOrder.payload,
+        }),
+      });
+      const data = await res.json();
+      if (data && data.payment_url) {
+        window.location.href = data.payment_url;
       } else {
-        onToast(t.toasts.paymentNotConfirmed(pendingOrder.orderId));
+        onToast('Не удалось создать платёж ЮKassa');
+        setSubmittingOrder(false);
       }
-    } finally {
-      setCheckingStatus(false);
+    } catch {
+      onToast('Ошибка сети при создании платежа');
+      setSubmittingOrder(false);
     }
   };
 
@@ -587,24 +611,23 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
         </div>
 
         <div className="space-y-2.5 pt-1">
-          <a
-            href={botPayUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="w-full min-h-[48px] rounded-xl bg-[#2AABEE] hover:bg-[#229ED9] text-white font-bold text-sm flex items-center justify-center gap-2 active:scale-[0.98] transition-transform shadow-lg"
-          >
-            <Send className="w-4 h-4" />
-            <span>{t.sheet.payInBotBtn}</span>
-          </a>
-
           <button
             type="button"
-            onClick={handleCheckPaymentStatus}
-            disabled={checkingStatus}
-            className="w-full min-h-[44px] rounded-xl bg-white/[0.06] hover:bg-white/10 border border-white/10 text-slate-100 font-semibold text-xs flex items-center justify-center gap-2 active:scale-[0.98] transition-transform disabled:opacity-60"
+            onClick={handleYooKassaCheckout}
+            disabled={submittingOrder}
+            className="w-full min-h-[48px] rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm flex items-center justify-center gap-2 active:scale-[0.98] transition-transform shadow-lg disabled:opacity-60"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${checkingStatus ? 'animate-spin' : ''}`} />
-            <span>{t.sheet.checkPaymentBtn}</span>
+            {submittingOrder ? (
+              <>
+                <RefreshCw className="w-4 h-4 animate-spin shrink-0" />
+                <span>{t.sheet.creatingInvoice}</span>
+              </>
+            ) : (
+              <>
+                <ExternalLink className="w-4 h-4 shrink-0" />
+                <span>{t.sheet.payYooKassaBtn}</span>
+              </>
+            )}
           </button>
         </div>
       </div>

@@ -154,6 +154,8 @@ export interface Translations {
     selectedCellsLabel: string;
     totalFor30Days: string;
     payInBotBtn: string;
+    payYooKassaBtn: string;
+    creatingInvoice: string;
     checkPaymentBtn: string;
     founderBadge: string;
     founderLockNote: string;
@@ -226,6 +228,7 @@ export interface Translations {
     photoUpdated: string;
     loginForTrialAction: string;
     paymentNotConfirmed: (orderId: string) => string;
+    paymentConfirmed: string;
   };
   validation: {
     nameRequired: string;
@@ -400,12 +403,14 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       saveChanges: 'Сохранить изменения',
       paymentTitle: 'Оплата размещения',
       paymentSubtitle:
-        'Перейдите в официального Telegram-бота для оплаты заказа. После подтверждения соты сразу появятся на карте.',
+        'После оплаты картой или по СБП соты автоматически появятся на карте, а уведомление придёт в Telegram.',
       orderNumber: 'Номер заказа',
       channelLabel: 'Канал',
       selectedCellsLabel: 'Выбранные соты',
       totalFor30Days: 'Итого за 30 дней',
       payInBotBtn: 'Оплатить в Telegram-боте →',
+      payYooKassaBtn: 'Оплатить через ЮKassa (Карта / СБП) →',
+      creatingInvoice: 'Создаём счёт...',
       checkPaymentBtn: 'Я уже оплатил (Проверить статус)',
       founderBadge: 'Ячейка основателя #0',
       founderLockNote: 'Центральная сота проекта закреплена за основателем и не продаётся.',
@@ -495,6 +500,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
         'Войдите через Telegram, чтобы занять соту бесплатно на 10 дней.',
       paymentNotConfirmed: (orderId) =>
         `Оплата по заказу #${orderId} ещё не подтверждена ботом. Завершите оплату в Telegram-боте и нажмите проверку ещё раз.`,
+      paymentConfirmed: 'Оплата подтверждена! Ваши соты размещены на карте',
     },
     validation: {
       nameRequired: 'Введите имя или название',
@@ -674,12 +680,14 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       saveChanges: 'Save changes',
       paymentTitle: 'Placement Payment',
       paymentSubtitle:
-        'Continue to our official Telegram bot to complete payment. Once confirmed, your cells will appear on the map immediately.',
+        'After paying by card or SBP, your cells will automatically appear on the map and a notification will be sent via Telegram.',
       orderNumber: 'Order ID',
       channelLabel: 'Channel',
       selectedCellsLabel: 'Selected cells',
       totalFor30Days: 'Total for 30 days',
       payInBotBtn: 'Pay in Telegram bot →',
+      payYooKassaBtn: 'Pay via YooKassa (Card / SBP) →',
+      creatingInvoice: 'Creating invoice...',
       checkPaymentBtn: 'I have paid (Check status)',
       founderBadge: 'Founder Cell #0',
       founderLockNote: 'The central project cell is reserved for the founder and is not for sale.',
@@ -762,6 +770,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       loginForTrialAction: 'Log in via Telegram to claim a cell free for 10 days.',
       paymentNotConfirmed: (orderId) =>
         `Payment for order #${orderId} has not been confirmed by the bot yet. Complete payment in the Telegram bot and check again.`,
+      paymentConfirmed: 'Payment confirmed! Your cells are placed on the map.',
     },
     validation: {
       nameRequired: 'Please enter a name or title',

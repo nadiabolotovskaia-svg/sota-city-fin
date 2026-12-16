@@ -328,6 +328,19 @@ export default function App() {
       setToast(t.toasts.loggedInAs(redirectedUser.username));
     }
 
+    const paidOrderId = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('paid_order') : null;
+    if (paidOrderId && typeof window !== 'undefined') {
+      try {
+        const url = new URL(window.location.href);
+        url.searchParams.delete('paid_order');
+        const nextUrl = `${url.pathname}${url.search}${url.hash}`;
+        window.history.replaceState(null, '', nextUrl);
+      } catch {
+        // Ignore history API restrictions
+      }
+      setToast(t.toasts.paymentConfirmed);
+    }
+
     (async () => {
       const [settingsRes, cellsRes] = await Promise.all([
         fetchCitySettings(),
