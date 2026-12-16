@@ -1,0 +1,783 @@
+import { Category } from '../config/cityConfig';
+
+export type Language = 'ru' | 'en';
+
+export const LANGUAGE_STORAGE_KEY = 'sota_city_lang_v1';
+
+export interface Translations {
+  brandName: string;
+  canvasAriaLabel: string;
+  langSwitchTitle: string;
+  header: {
+    unlockedCellsLabel: (count: string) => string;
+    unlockedCellsBreakdown: (
+      totalUnlocked: string,
+      totalGrid: string,
+      centerCount: string,
+      subscriberCount: string
+    ) => string;
+    searchLabel: string;
+    categoriesLabel: string;
+    topicsShort: string;
+    resetCategoryLabel: string;
+    myCell: string;
+    login: string;
+    rulesLabel: string;
+  };
+  search: {
+    placeholder: string;
+    clearLabel: string;
+    closeLabel: string;
+    empty: string;
+  };
+  categoriesMenu: {
+    title: string;
+    reset: string;
+    all: string;
+    menuLabel: string;
+  };
+  categories: Record<Category, string>;
+  controls: {
+    checkout: (count: number, price: string) => string;
+    recenter: string;
+    cancel: string;
+    selectMultiple: string;
+  };
+  adminDeleteBanner: {
+    title: string;
+    deleteSelected: (count: number) => string;
+    exit: string;
+  };
+  loginModal: {
+    titleProfile: string;
+    titleLogin: string;
+    close: string;
+    activeCells: string;
+    daysLeft: string;
+    myCellPrefix: (name: string) => string;
+    logout: string;
+    description: string;
+    botLoginBtn: string;
+  };
+  helpModal: {
+    title: string;
+    close: string;
+    coreTitle: string;
+    coreDesc: string;
+    openTitle: string;
+    openDesc: string;
+    fogTitle: string;
+    fogDesc: string;
+    termsTitle: string;
+    termsLine1Pre: string;
+    termsLine1Price: string;
+    termsLine1Mid: string;
+    termsLine1Renew: string;
+    termsLine2Pre: string;
+    termsLine2Bonus: string;
+    termsLine2Post: string;
+    offerTitle: string;
+    offerBody: string;
+    offerFooter: string;
+    gotIt: string;
+  };
+  adminAuth: {
+    title: string;
+    close: string;
+    enterKey: string;
+    submit: string;
+    emptyError: string;
+    invalidError: string;
+  };
+  adminPanel: {
+    title: string;
+    close: string;
+    subscribersTitle: string;
+    update: string;
+    testModeLabel: string;
+    simulateReferral: string;
+    reset: string;
+    moderationTitle: string;
+    hidePendingLabel: string;
+    moderationEmpty: string;
+    approve: string;
+    reject: string;
+    founderTitle: string;
+    replacePhoto: string;
+    uploading: string;
+    founderNamePlaceholder: string;
+    founderLinkPlaceholder: string;
+    founderDescPlaceholder: string;
+    saveFounder: string;
+    cellModerationTitle: string;
+    cellIdPlaceholder: string;
+    clearCellById: string;
+    daysPlaceholder: string;
+    extendCellById: string;
+    selectOnMapToDelete: string;
+    securityTitle: string;
+    customKeyBadge: string;
+    defaultKeyBadge: string;
+    securityDesc: string;
+    generateKeyBtn: string;
+    newKeyNotice: string;
+    copied: string;
+    copyKey: string;
+  };
+  sheet: {
+    close: string;
+    uploadingPhoto: string;
+    photoSelected: string;
+    photoPlaceholder: string;
+    photoFormats: string;
+    deletePhoto: string;
+    uploadBtn: string;
+    uploadingBtn: string;
+    replaceBtn: string;
+    nameLabel: string;
+    namePlaceholder: string;
+    telegramLabel: string;
+    telegramPlaceholder: string;
+    categoryLabel: string;
+    descriptionLabel: string;
+    descriptionPlaceholder: string;
+    defaultDescription: string;
+    back: string;
+    change: string;
+    editTitle: string;
+    coverTitle: string;
+    saveChanges: string;
+    paymentTitle: string;
+    paymentSubtitle: string;
+    orderNumber: string;
+    channelLabel: string;
+    selectedCellsLabel: string;
+    totalFor30Days: string;
+    payInBotBtn: string;
+    checkPaymentBtn: string;
+    simulateBotPayBtn: string;
+    founderBadge: string;
+    founderLockNote: string;
+    openTelegram: string;
+    pendingCheckShort: string;
+    pendingModerationBadge: string;
+    clusterLabel: (count: number) => string;
+    cellLabel: (id: number) => string;
+    daysRemaining: string;
+    daysShort: (days: number) => string;
+    inviteFriend: string;
+    copyReferralCopied: string;
+    copyReferralBtn: (refId: string) => string;
+    updatePhotoBtn: string;
+    editBtn: string;
+    multiHeading: (count: number) => string;
+    multiSubtitle: (cellsList: string) => string;
+    proceedToPayment: (totalRub: number) => string;
+    multiPriceHint: (firstRub: number, renewRub: number) => string;
+    coreVipBadge: string;
+    coreVipHeading: (id: number) => string;
+    coreVipSubtitle: string;
+    paidButton: (days: number, rub: number) => string;
+    renewalHint: (renewRub: number) => string;
+    unlockedHeading: (id: number) => string;
+    unlockedSubtitle: string;
+    loginForTrialBtn: string;
+    trialUsedBtn: (username: string) => string;
+    claimTrialBtn: (days: number) => string;
+    unlockedHint: (renewRub: number) => string;
+    fogHeading: (id: number) => string;
+    fogSubtitle: (needed: string, current: string) => string;
+  };
+  toasts: {
+    masterKeyGenerated: string;
+    masterKeyCopied: string;
+    founderPhotoUploaded: string;
+    imageUploadFailed: string;
+    founderNameRequired: string;
+    founderUpdated: string;
+    invalidCellId: (maxId: number) => string;
+    founderCannotDelete: string;
+    cellCleared: (id: number) => string;
+    cellAlreadyFree: (id: number) => string;
+    cellIdRequiredForExtend: (maxId: number) => string;
+    cellNotFoundForExtend: (id: number) => string;
+    cellExtended: (id: number, daysAdded: number, nextDays: number) => string;
+    deletedCellsCount: (count: number) => string;
+    subscribersRangeError: string;
+    unlockedUpdated: (count: string) => string;
+    moderationApproved: string;
+    moderationRejected: string;
+    selectOccupiedForDelete: string;
+    cellAlreadyOccupied: string;
+    trialOnlyCyan: string;
+    loginForTrial: string;
+    trialAlreadyUsed: string;
+    claimedTrial: (cellId: number, days: number) => string;
+    claimedCluster: (count: number) => string;
+    claimedSingle: (cellId: number) => string;
+    changesSaved: string;
+    loginFirstReferral: string;
+    claimFirstReferral: string;
+    referralAdded: (days: number) => string;
+    referralLimitReached: (maxDays: number) => string;
+    loggedInAsUser: string;
+    loggedOut: string;
+    resetDone: string;
+    referralCopied: string;
+    photoUpdated: string;
+    loginForTrialAction: string;
+    paymentNotConfirmed: (orderId: string) => string;
+  };
+  validation: {
+    nameRequired: string;
+    tgRequired: string;
+    tgFormat: string;
+    externalUrl: (match: string) => string;
+    profanity: string;
+    adTrigger: (label: string) => string;
+    invalidImageFormat: string;
+    imageTooLarge: string;
+  };
+}
+
+export const TRANSLATIONS: Record<Language, Translations> = {
+  ru: {
+    brandName: 'СОТА СИТИ',
+    canvasAriaLabel: 'Интерактивная карта города Сота Сити',
+    langSwitchTitle: 'Switch to English',
+    header: {
+      unlockedCellsLabel: (count) => `Открыто ячеек: ${count}`,
+      unlockedCellsBreakdown: (totalUnlocked, totalGrid, centerCount, subscriberCount) =>
+        `Открыто ячеек: ${totalUnlocked} из ${totalGrid} (${centerCount} центр + ${subscriberCount} за подписчиков)`,
+      searchLabel: 'Поиск по карте',
+      categoriesLabel: 'Категории',
+      topicsShort: 'Темы',
+      resetCategoryLabel: 'Сбросить категорию',
+      myCell: 'Моя сота',
+      login: 'Войти',
+      rulesLabel: 'Правила и легенда',
+    },
+    search: {
+      placeholder: 'Поиск по названию, категории или @username...',
+      clearLabel: 'Очистить поиск',
+      closeLabel: 'Закрыть поиск',
+      empty: 'Ничего не найдено. Попробуйте другое название, категорию или @username.',
+    },
+    categoriesMenu: {
+      title: 'Категории каналов',
+      reset: 'Сбросить',
+      all: 'Все категории',
+      menuLabel: 'Выбор категории',
+    },
+    categories: {
+      Бизнес: 'Бизнес',
+      'IT/ИИ': 'IT/ИИ',
+      '18+': '18+',
+      Психология: 'Психология',
+      Спорт: 'Спорт',
+      Авто: 'Авто',
+      Еда: 'Еда',
+      Кино: 'Кино',
+      Тревел: 'Тревел',
+      Блоги: 'Блоги',
+    },
+    controls: {
+      checkout: (count, price) => `Оформить (${count} · ${price} ₽)`,
+      recenter: 'В центр',
+      cancel: 'Отмена',
+      selectMultiple: 'Выбрать несколько',
+    },
+    adminDeleteBanner: {
+      title: 'Режим модерации: выберите соты для удаления',
+      deleteSelected: (count) => `Удалить выбранные (${count})`,
+      exit: 'Выйти',
+    },
+    loginModal: {
+      titleProfile: 'Профиль Telegram',
+      titleLogin: 'Вход через Telegram',
+      close: 'Закрыть',
+      activeCells: 'Активных сот',
+      daysLeft: 'Осталось дней',
+      myCellPrefix: (name) => `Моя сота: ${name}`,
+      logout: 'Выйти из аккаунта',
+      description:
+        'Авторизуйтесь через Telegram, чтобы занять бесплатную ячейку на 10 дней и получить реферальную ссылку',
+      botLoginBtn: 'Авторизоваться через Telegram-бота →',
+    },
+    helpModal: {
+      title: 'Правила и легенда карты',
+      close: 'Закрыть',
+      coreTitle: 'Центральный пояс (126 мест)',
+      coreDesc:
+        ' — престижный квартал вокруг Главной соты, только платное размещение от 99 ₽/мес.',
+      openTitle: 'Открытые соты (0 ₽ на 10 дн.)',
+      openDesc:
+        ' — свободные места, которые открываются по 1 за каждого нового подписчика (доступно 1 раз на аккаунт Telegram).',
+      fogTitle: 'В тумане (выкуп 99 ₽)',
+      fogDesc:
+        ' — откроются бесплатно с ростом канала, но доступны для платного размещения уже сейчас.',
+      termsTitle: 'Условия размещения и бонусы',
+      termsLine1Pre: 'Первый месяц — ',
+      termsLine1Price: '99 ₽',
+      termsLine1Mid:
+        ' за соту (или 99 ₽/сота для бесшовных фото-кластеров). Продление со 2-го месяца — ',
+      termsLine1Renew: '150 ₽/мес',
+      termsLine2Pre: 'За каждого приглашённого друга начисляется ',
+      termsLine2Bonus: '+10 дней',
+      termsLine2Post: ' (до +60 бонусных дней).',
+      offerTitle: 'Правила справочника и Оферта',
+      offerBody:
+        'Сота Сити — информационный справочник и интерактивная карта нетворкинга. Карточки участников носят справочный характер: описания должны быть нейтральными, без прямых рекламных слоганов и внешних ссылок вне Telegram.',
+      offerFooter: 'Исполнитель: Самозанятый [ФИО], ИНН:, Поддержка: @YourSupportBot',
+      gotIt: 'Понятно',
+    },
+    adminAuth: {
+      title: 'Доступ администратора',
+      close: 'Закрыть',
+      enterKey: 'Введите Супер-ключ',
+      submit: 'Войти по Супер-ключу',
+      emptyError: 'Введите Супер-ключ.',
+      invalidError: 'Неверный Супер-ключ.',
+    },
+    adminPanel: {
+      title: 'Панель администратора',
+      close: 'Закрыть панель',
+      subscribersTitle: 'Подписчики (открытые соты)',
+      update: 'Обновить',
+      testModeLabel: 'Тестовый режим оплаты бота',
+      simulateReferral: 'Симулировать реферала (+10 дн.)',
+      reset: 'Сброс',
+      moderationTitle: 'Модерация изменений',
+      hidePendingLabel: 'Скрывать новые фото на карте до проверки',
+      moderationEmpty:
+        'Очередь модерации пуста. Новые и отредактированные соты появятся здесь автоматически.',
+      approve: 'Одобрить',
+      reject: 'Отклонить',
+      founderTitle: 'Редактор центральной соты (#0)',
+      replacePhoto: 'Заменить фото',
+      uploading: 'Загрузка...',
+      founderNamePlaceholder: 'Название соты #0',
+      founderLinkPlaceholder: 'Ссылка Telegram (https://t.me/...)',
+      founderDescPlaceholder: 'Описание центральной соты...',
+      saveFounder: 'Сохранить соту #0',
+      cellModerationTitle: 'Модерация ячеек',
+      cellIdPlaceholder: 'ID ячейки (1–9999)',
+      clearCellById: 'Очистить ячейку по ID',
+      daysPlaceholder: 'Дней (30)',
+      extendCellById: 'Продлить ячейку по ID',
+      selectOnMapToDelete: 'Выделить соты на карте для удаления',
+      securityTitle: 'Безопасность и Супер-ключ',
+      customKeyBadge: 'Персональный ключ',
+      defaultKeyBadge: 'Ключ по умолчанию',
+      securityDesc:
+        'Хэш активного Супер-ключа сохранён в хранилище браузера и синхронизируется с базой данных.',
+      generateKeyBtn: 'Сгенерировать новый супер-ключ',
+      newKeyNotice: 'Новый активный Супер-ключ (сохраните его сейчас):',
+      copied: 'Скопировано',
+      copyKey: 'Скопировать ключ',
+    },
+    sheet: {
+      close: 'Закрыть окно',
+      uploadingPhoto: 'Загрузка фото...',
+      photoSelected: 'Фото выбрано для соты',
+      photoPlaceholder: 'Аватар или фото кластера',
+      photoFormats: 'JPG, PNG или WEBP, до 5 МБ',
+      deletePhoto: 'Удалить фото',
+      uploadBtn: 'Загрузить',
+      uploadingBtn: 'Загрузка...',
+      replaceBtn: 'Заменить',
+      nameLabel: 'Имя или название канала',
+      namePlaceholder: 'Например: Венчурный Дайджест',
+      telegramLabel: 'Telegram',
+      telegramPlaceholder: '@username или t.me/...',
+      categoryLabel: 'Категория',
+      descriptionLabel: 'Короткое описание',
+      descriptionPlaceholder: 'О чём ваш канал для аудитории Сота Сити...',
+      defaultDescription: 'Авторский Telegram-канал в каталоге «Сота Сити».',
+      back: 'Назад',
+      change: 'Изменить',
+      editTitle: 'Редактирование соты',
+      coverTitle: 'Обложка соты',
+      saveChanges: 'Сохранить изменения',
+      paymentTitle: 'Оплата размещения',
+      paymentSubtitle:
+        'Перейдите в официального Telegram-бота для оплаты заказа. После подтверждения соты сразу появятся на карте.',
+      orderNumber: 'Номер заказа',
+      channelLabel: 'Канал',
+      selectedCellsLabel: 'Выбранные соты',
+      totalFor30Days: 'Итого за 30 дней',
+      payInBotBtn: 'Оплатить в Telegram-боте →',
+      checkPaymentBtn: 'Я уже оплатил (Проверить статус)',
+      simulateBotPayBtn: 'Симулировать оплату от бота',
+      founderBadge: 'Ячейка основателя #0',
+      founderLockNote: 'Центральная сота проекта закреплена за основателем и не продаётся.',
+      openTelegram: 'Перейти в Telegram',
+      pendingCheckShort: 'На проверке',
+      pendingModerationBadge: 'На модерации',
+      clusterLabel: (count) => `Кластер (${count} сот)`,
+      cellLabel: (id) => `Сота #${id}`,
+      daysRemaining: 'Осталось размещения:',
+      daysShort: (days) => `${days} дн.`,
+      inviteFriend: 'Пригласить друга (+10 дней)',
+      copyReferralCopied: 'Ссылка скопирована',
+      copyReferralBtn: (refId) => `Скопировать ссылку (?ref=${refId})`,
+      updatePhotoBtn: 'Обновить фото',
+      editBtn: 'Редактировать',
+      multiHeading: (count) => `Единый кластер · ${count} сот`,
+      multiSubtitle: (cellsList) =>
+        `Выбраны соты: ${cellsList}. Загруженное фото ляжет бесшовно на весь кластер.`,
+      proceedToPayment: (totalRub) => `Перейти к оплате (${totalRub} ₽)`,
+      multiPriceHint: (firstRub, renewRub) =>
+        `${firstRub} ₽ за соту в первый месяц · продление ${renewRub} ₽/мес за соту`,
+      coreVipBadge: 'Центральный квартал (126 мест) — только платное размещение от 99 ₽/мес.',
+      coreVipHeading: (id) => `Премиум-сота #${id}`,
+      coreVipSubtitle:
+        'Престижное место в центральном квартале. Доступно сразу для платного размещения на 30 дней.',
+      paidButton: (days, rub) => `Разместить на ${days} дней (${rub} ₽)`,
+      renewalHint: (renewRub) => `Продление со второго месяца — ${renewRub} ₽/мес`,
+      unlockedHeading: (id) => `Свободная сота #${id}`,
+      unlockedSubtitle:
+        'Эта сота уже открыта! Вы можете занять её бесплатно на 10 дней (один раз через Telegram) или оформить на 30 дней.',
+      loginForTrialBtn: 'Войти через Telegram для триала на 10 дн.',
+      trialUsedBtn: (username) => `Триал на 10 дней уже использован (@${username})`,
+      claimTrialBtn: (days) => `Занять бесплатно на ${days} дней`,
+      unlockedHint: (renewRub) =>
+        `Далее продление ${renewRub} ₽/мес или +10 дней за каждого друга`,
+      fogHeading: (id) => `Сота #${id} в тумане`,
+      fogSubtitle: (needed, current) =>
+        `Бесплатно она откроется, когда в городе будет ${needed} подписчиков (сейчас ${current}). Можно занять её без ожидания уже сейчас.`,
+    },
+    toasts: {
+      masterKeyGenerated: 'Новый Супер-ключ создан и синхронизирован с базой.',
+      masterKeyCopied: 'Супер-ключ скопирован в буфер обмена.',
+      founderPhotoUploaded: 'Фото центральной соты загружено.',
+      imageUploadFailed: 'Не удалось загрузить изображение. Выберите JPG, PNG или WEBP.',
+      founderNameRequired: 'Укажите название для центральной соты #0.',
+      founderUpdated: 'Центральная сота #0 обновлена.',
+      invalidCellId: (maxId) => `Укажите корректный ID ячейки от 0 до ${maxId}.`,
+      founderCannotDelete:
+        'Центральную соту #0 нельзя очистить — её можно только редактировать.',
+      cellCleared: (id) => `Ячейка #${id} очищена и снова свободна.`,
+      cellAlreadyFree: (id) => `Ячейка #${id} уже свободна.`,
+      cellIdRequiredForExtend: (maxId) =>
+        `Укажите ID занятой ячейки от 1 до ${maxId}.`,
+      cellNotFoundForExtend: (id) => `Ячейка #${id} свободна или не найдена.`,
+      cellExtended: (id, daysAdded, nextDays) =>
+        `Сота #${id} продлена на +${daysAdded} дн. (осталось ${nextDays} дн.).`,
+      deletedCellsCount: (count) => `Удалено ячеек: ${count}`,
+      subscribersRangeError: 'Введите число от 7 до 10 000.',
+      unlockedUpdated: (count) => `Открыто сот: ${count}.`,
+      moderationApproved: 'Размещение одобрено и снято с очереди.',
+      moderationRejected: 'Заявка отклонена, сота очищена и снова свободна.',
+      selectOccupiedForDelete: 'Выберите занятую соту для удаления.',
+      cellAlreadyOccupied: 'Эта сота уже занята — выберите свободную.',
+      trialOnlyCyan: 'Бесплатный триал доступен только для открытых голубых сот (#127+).',
+      loginForTrial: 'Войдите через Telegram для бесплатного триала.',
+      trialAlreadyUsed: 'Бесплатный триал уже использован для вашего Telegram ID.',
+      claimedTrial: (cellId, days) =>
+        `Сота #${cellId} занята на ${days} дн. и отправлена на модерацию.`,
+      claimedCluster: (count) =>
+        `Кластер из ${count} сот размещён и отправлен на модерацию.`,
+      claimedSingle: (cellId) =>
+        `Сота #${cellId} размещена и отправлена на модерацию.`,
+      changesSaved: 'Изменения сохранены и отправлены на модерацию.',
+      loginFirstReferral: 'Сначала войдите через Telegram и займите соту.',
+      claimFirstReferral:
+        'Сначала займите хотя бы одну соту на карте, чтобы получить бонус.',
+      referralAdded: (days) =>
+        `Друг присоединился! Начислено +${days} дней к вашим сотам.`,
+      referralLimitReached: (maxDays) =>
+        `Достигнут лимит реферального бонуса (+${maxDays} дн.).`,
+      loggedInAsUser: 'Вы вошли как @user через Telegram.',
+      loggedOut: 'Вы вышли из аккаунта Telegram.',
+      resetDone: 'Карта и профиль сброшены к исходному состоянию.',
+      referralCopied: 'Реферальная ссылка скопирована! +10 дней за каждого друга.',
+      photoUpdated: 'Фото обновлено и отправлено на модерацию.',
+      loginForTrialAction:
+        'Войдите через Telegram, чтобы занять соту бесплатно на 10 дней.',
+      paymentNotConfirmed: (orderId) =>
+        `Оплата по заказу #${orderId} ещё не поступила от бота. Оплатите в Telegram или используйте симуляцию.`,
+    },
+    validation: {
+      nameRequired: 'Введите имя или название',
+      tgRequired: 'Укажите ссылку на Telegram (@username или https://t.me/...).',
+      tgFormat:
+        'Разрешены только ссылки Telegram (https://t.me/..., t.me/... или @username). Внешние ссылки и http:// запрещены.',
+      externalUrl: (match) =>
+        `В названии и описании запрещены внешние ссылки и домены («${match}»).`,
+      profanity:
+        'Обнаружена ненормативная лексика или оскорбления. Измените текст перед сохранением.',
+      adTrigger: (label) =>
+        `Рекламный триггер «${label}» запрещён правилами каталога. Опишите канал без рекламных призывов.`,
+      invalidImageFormat:
+        'Неподдерживаемый формат. Загрузите изображение JPG, PNG или WEBP.',
+      imageTooLarge:
+        'Файл слишком большой. Максимальный размер изображения — 5 МБ.',
+    },
+  },
+  en: {
+    brandName: 'SOTA CITY',
+    canvasAriaLabel: 'Interactive Sota City hexagonal map',
+    langSwitchTitle: 'Переключить на русский',
+    header: {
+      unlockedCellsLabel: (count) => `Unlocked cells: ${count}`,
+      unlockedCellsBreakdown: (totalUnlocked, totalGrid, centerCount, subscriberCount) =>
+        `Unlocked cells: ${totalUnlocked} of ${totalGrid} (${centerCount} center + ${subscriberCount} from subscribers)`,
+      searchLabel: 'Search map',
+      categoriesLabel: 'Categories',
+      topicsShort: 'Topics',
+      resetCategoryLabel: 'Reset category',
+      myCell: 'My cell',
+      login: 'Log in',
+      rulesLabel: 'Rules & Legend',
+    },
+    search: {
+      placeholder: 'Search by name, category or @username...',
+      clearLabel: 'Clear search',
+      closeLabel: 'Close search',
+      empty: 'Nothing found. Try another name, category or @username.',
+    },
+    categoriesMenu: {
+      title: 'Channel Categories',
+      reset: 'Reset',
+      all: 'All Categories',
+      menuLabel: 'Select category',
+    },
+    categories: {
+      Бизнес: 'Business',
+      'IT/ИИ': 'IT/AI',
+      '18+': '18+',
+      Психология: 'Psychology',
+      Спорт: 'Sports',
+      Авто: 'Auto',
+      Еда: 'Food',
+      Кино: 'Cinema',
+      Тревел: 'Travel',
+      Блоги: 'Blogs',
+    },
+    controls: {
+      checkout: (count, price) => `Checkout (${count} · ${price} ₽)`,
+      recenter: 'Recenter',
+      cancel: 'Cancel',
+      selectMultiple: 'Select multiple',
+    },
+    adminDeleteBanner: {
+      title: 'Moderation mode: select cells to delete',
+      deleteSelected: (count) => `Delete selected (${count})`,
+      exit: 'Exit',
+    },
+    loginModal: {
+      titleProfile: 'Telegram Profile',
+      titleLogin: 'Telegram Login',
+      close: 'Close',
+      activeCells: 'Active cells',
+      daysLeft: 'Days left',
+      myCellPrefix: (name) => `My cell: ${name}`,
+      logout: 'Log out',
+      description:
+        'Log in via Telegram to claim a free 10-day cell and get your personal referral link',
+      botLoginBtn: 'Log in via Telegram bot →',
+    },
+    helpModal: {
+      title: 'Map Rules & Legend',
+      close: 'Close',
+      coreTitle: 'Central Belt (126 spots)',
+      coreDesc:
+        ' — prestigious district around the Main Cell, paid placement only from 99 ₽/mo.',
+      openTitle: 'Open Cells (0 ₽ for 10 days)',
+      openDesc:
+        ' — free spots unlocking 1 by 1 with each new subscriber (available once per Telegram account).',
+      fogTitle: 'In the Fog (unlock 99 ₽)',
+      fogDesc:
+        ' — will unlock for free as the channel grows, or can be claimed immediately via paid placement.',
+      termsTitle: 'Placement Terms & Bonuses',
+      termsLine1Pre: 'First month — ',
+      termsLine1Price: '99 ₽',
+      termsLine1Mid:
+        ' per cell (or 99 ₽/cell for seamless photo clusters). Renewal from month 2 — ',
+      termsLine1Renew: '150 ₽/mo',
+      termsLine2Pre: 'Each invited friend grants ',
+      termsLine2Bonus: '+10 days',
+      termsLine2Post: ' (up to +60 bonus days).',
+      offerTitle: 'Directory Rules & Offer',
+      offerBody:
+        'Sota City is an informational directory and interactive networking map. Member cards are informational: descriptions must stay neutral without direct ad slogans or external links outside Telegram.',
+      offerFooter:
+        'Provider: Self-employed [Full Name], Tax ID (INN):, Support: @YourSupportBot',
+      gotIt: 'Got it',
+    },
+    adminAuth: {
+      title: 'Admin Access',
+      close: 'Close',
+      enterKey: 'Enter Master Key',
+      submit: 'Unlock with Master Key',
+      emptyError: 'Enter Master Key.',
+      invalidError: 'Invalid Master Key.',
+    },
+    adminPanel: {
+      title: 'Admin Panel',
+      close: 'Close panel',
+      subscribersTitle: 'Subscribers (unlocked cells)',
+      update: 'Update',
+      testModeLabel: 'Bot payment test mode',
+      simulateReferral: 'Simulate referral (+10d)',
+      reset: 'Reset',
+      moderationTitle: 'Change Moderation',
+      hidePendingLabel: 'Hide new photos on map until approved',
+      moderationEmpty:
+        'Moderation queue is empty. New and edited cells will appear here automatically.',
+      approve: 'Approve',
+      reject: 'Reject',
+      founderTitle: 'Center Cell (#0) Editor',
+      replacePhoto: 'Change photo',
+      uploading: 'Uploading...',
+      founderNamePlaceholder: 'Cell #0 name',
+      founderLinkPlaceholder: 'Telegram link (https://t.me/...)',
+      founderDescPlaceholder: 'Center cell description...',
+      saveFounder: 'Save cell #0',
+      cellModerationTitle: 'Cell Moderation',
+      cellIdPlaceholder: 'Cell ID (1–9999)',
+      clearCellById: 'Clear cell by ID',
+      daysPlaceholder: 'Days (30)',
+      extendCellById: 'Extend cell by ID',
+      selectOnMapToDelete: 'Select cells on map to delete',
+      securityTitle: 'Security & Master Key',
+      customKeyBadge: 'Custom key',
+      defaultKeyBadge: 'Default key',
+      securityDesc:
+        'The active Master Key hash is stored locally and synced with the database.',
+      generateKeyBtn: 'Generate new Master Key',
+      newKeyNotice: 'New active Master Key (save it now):',
+      copied: 'Copied',
+      copyKey: 'Copy key',
+    },
+    sheet: {
+      close: 'Close window',
+      uploadingPhoto: 'Uploading photo...',
+      photoSelected: 'Photo selected for cell',
+      photoPlaceholder: 'Avatar or cluster cover',
+      photoFormats: 'JPG, PNG or WEBP, max 5 MB',
+      deletePhoto: 'Remove photo',
+      uploadBtn: 'Upload',
+      uploadingBtn: 'Uploading...',
+      replaceBtn: 'Replace',
+      nameLabel: 'Name or channel title',
+      namePlaceholder: 'e.g. Venture Digest',
+      telegramLabel: 'Telegram',
+      telegramPlaceholder: '@username or t.me/...',
+      categoryLabel: 'Category',
+      descriptionLabel: 'Short description',
+      descriptionPlaceholder: 'What is your channel about for Sota City visitors...',
+      defaultDescription: 'Telegram channel listed in the Sota City directory.',
+      back: 'Back',
+      change: 'Edit',
+      editTitle: 'Edit cell',
+      coverTitle: 'Cell cover',
+      saveChanges: 'Save changes',
+      paymentTitle: 'Placement Payment',
+      paymentSubtitle:
+        'Continue to our official Telegram bot to complete payment. Once confirmed, your cells will appear on the map immediately.',
+      orderNumber: 'Order ID',
+      channelLabel: 'Channel',
+      selectedCellsLabel: 'Selected cells',
+      totalFor30Days: 'Total for 30 days',
+      payInBotBtn: 'Pay in Telegram bot →',
+      checkPaymentBtn: 'I have paid (Check status)',
+      simulateBotPayBtn: 'Simulate bot payment',
+      founderBadge: 'Founder Cell #0',
+      founderLockNote: 'The central project cell is reserved for the founder and is not for sale.',
+      openTelegram: 'Open Telegram',
+      pendingCheckShort: 'Pending',
+      pendingModerationBadge: 'Pending review',
+      clusterLabel: (count) => `Cluster (${count} cells)`,
+      cellLabel: (id) => `Cell #${id}`,
+      daysRemaining: 'Time remaining:',
+      daysShort: (days) => `${days}d`,
+      inviteFriend: 'Invite a friend (+10 days)',
+      copyReferralCopied: 'Link copied',
+      copyReferralBtn: (refId) => `Copy link (?ref=${refId})`,
+      updatePhotoBtn: 'Update photo',
+      editBtn: 'Edit',
+      multiHeading: (count) => `Seamless Cluster · ${count} cells`,
+      multiSubtitle: (cellsList) =>
+        `Selected cells: ${cellsList}. Your uploaded photo will span seamlessly across the cluster.`,
+      proceedToPayment: (totalRub) => `Proceed to payment (${totalRub} ₽)`,
+      multiPriceHint: (firstRub, renewRub) =>
+        `${firstRub} ₽ per cell first month · renewal ${renewRub} ₽/mo per cell`,
+      coreVipBadge: 'Central District (126 spots) — paid placement only from 99 ₽/mo.',
+      coreVipHeading: (id) => `Premium Cell #${id}`,
+      coreVipSubtitle:
+        'Prestigious location in the central district. Available immediately for 30-day paid placement.',
+      paidButton: (days, rub) => `Place for ${days} days (${rub} ₽)`,
+      renewalHint: (renewRub) => `Renewal from month 2 — ${renewRub} ₽/mo`,
+      unlockedHeading: (id) => `Open Cell #${id}`,
+      unlockedSubtitle:
+        'This cell is unlocked! Claim it free for 10 days (once per Telegram account) or book 30 days.',
+      loginForTrialBtn: 'Log in via Telegram for 10-day free trial',
+      trialUsedBtn: (username) => `10-day free trial already used (@${username})`,
+      claimTrialBtn: (days) => `Claim free for ${days} days`,
+      unlockedHint: (renewRub) =>
+        `Then ${renewRub} ₽/mo or +10 days for each invited friend`,
+      fogHeading: (id) => `Fogged Cell #${id}`,
+      fogSubtitle: (needed, current) =>
+        `Unlocks for free once the city reaches ${needed} subscribers (currently ${current}). You can claim it right now without waiting.`,
+    },
+    toasts: {
+      masterKeyGenerated: 'New Master Key generated and synced with database.',
+      masterKeyCopied: 'Master Key copied to clipboard.',
+      founderPhotoUploaded: 'Center cell photo uploaded.',
+      imageUploadFailed: 'Could not load image. Please choose JPG, PNG, or WEBP.',
+      founderNameRequired: 'Please enter a name for center cell #0.',
+      founderUpdated: 'Center cell #0 updated.',
+      invalidCellId: (maxId) => `Enter a valid cell ID from 0 to ${maxId}.`,
+      founderCannotDelete: 'Center cell #0 cannot be cleared — it can only be edited.',
+      cellCleared: (id) => `Cell #${id} cleared and is now free.`,
+      cellAlreadyFree: (id) => `Cell #${id} is already free.`,
+      cellIdRequiredForExtend: (maxId) => `Enter an occupied cell ID from 1 to ${maxId}.`,
+      cellNotFoundForExtend: (id) => `Cell #${id} is free or not found.`,
+      cellExtended: (id, daysAdded, nextDays) =>
+        `Cell #${id} extended by +${daysAdded}d (${nextDays}d remaining).`,
+      deletedCellsCount: (count) => `Deleted cells: ${count}`,
+      subscribersRangeError: 'Enter a number between 7 and 10,000.',
+      unlockedUpdated: (count) => `Unlocked cells: ${count}.`,
+      moderationApproved: 'Placement approved and removed from queue.',
+      moderationRejected: 'Submission rejected, cell cleared and free again.',
+      selectOccupiedForDelete: 'Select an occupied cell to delete.',
+      cellAlreadyOccupied: 'This cell is already occupied — choose a free one.',
+      trialOnlyCyan: 'Free trial is only available for open cyan cells (#127+).',
+      loginForTrial: 'Log in via Telegram for the free trial.',
+      trialAlreadyUsed: 'Free trial has already been used for your Telegram ID.',
+      claimedTrial: (cellId, days) =>
+        `Cell #${cellId} claimed for ${days}d and sent for moderation.`,
+      claimedCluster: (count) =>
+        `Cluster of ${count} cells placed and sent for moderation.`,
+      claimedSingle: (cellId) => `Cell #${cellId} placed and sent for moderation.`,
+      changesSaved: 'Changes saved and sent for moderation.',
+      loginFirstReferral: 'Please log in via Telegram and claim a cell first.',
+      claimFirstReferral: 'Claim at least one cell on the map first to receive a bonus.',
+      referralAdded: (days) => `Friend joined! Added +${days} days to your cells.`,
+      referralLimitReached: (maxDays) => `Referral bonus limit reached (+${maxDays}d).`,
+      loggedInAsUser: 'Logged in as @user via Telegram.',
+      loggedOut: 'Logged out of Telegram.',
+      resetDone: 'Map and profile reset to initial state.',
+      referralCopied: 'Referral link copied! +10 days for every friend.',
+      photoUpdated: 'Photo updated and sent for moderation.',
+      loginForTrialAction: 'Log in via Telegram to claim a cell free for 10 days.',
+      paymentNotConfirmed: (orderId) =>
+        `Payment for order #${orderId} has not been confirmed by the bot yet. Pay in Telegram or use simulation.`,
+    },
+    validation: {
+      nameRequired: 'Please enter a name or title',
+      tgRequired: 'Enter a Telegram link (@username or https://t.me/...).',
+      tgFormat:
+        'Only Telegram links are allowed (https://t.me/..., t.me/... or @username). External URLs and http:// are prohibited.',
+      externalUrl: (match) =>
+        `External links and domains («${match}») are not allowed in title or description.`,
+      profanity: 'Inappropriate language detected. Please edit your text before saving.',
+      adTrigger: (label) =>
+        `Advertising trigger «${label}» is not allowed by directory rules. Keep descriptions neutral.`,
+      invalidImageFormat: 'Unsupported format. Please upload JPG, PNG, or WEBP.',
+      imageTooLarge: 'File is too large. Maximum image size is 5 MB.',
+    },
+  },
+};

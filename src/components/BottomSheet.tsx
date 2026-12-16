@@ -1,0 +1,1132 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  ArrowLeft,
+  Check,
+  CheckCircle2,
+  Clock,
+  Copy,
+  ExternalLink,
+  Heart,
+  ImagePlus,
+  Lock,
+  Pencil,
+  RefreshCw,
+  Send,
+  Trash2,
+  UserPlus,
+  X,
+} from 'lucide-react';
+import {
+  CATEGORIES,
+  CATEGORY_ACCENTS,
+  CITY_CONFIG,
+  Category,
+  ChannelProfile,
+  TelegramUser,
+} from '../config/cityConfig';
+import { validateCellContent, validateImageFile } from '../utils/moderation';
+import { Language, TRANSLATIONS } from '../i18n/translations';
+import {
+  checkOrderStatus,
+  createPendingOrder,
+  markOrderPaid,
+  uploadCellImage,
+} from '../lib/supabase';
+
+export interface ClaimPayload {
+  cellIds: number[];
+  name: string;
+  handle: string;
+  category: Category;
+  description: string;
+  mode: 'trial' | 'paid';
+  photoUrl?: string;
+  orderId?: string;
+}
+
+export interface EditProfilePayload {
+  name: string;
+  handle: string;
+  category: Category;
+  description: string;
+  photoUrl?: string;
+}
+
+interface PendingOrder {
+  orderId: string;
+  totalRub: number;
+  payload: ClaimPayload;
+  confirmedByBot: boolean;
+}
+
+interface BottomSheetProps {
+  isOpen: boolean;
+  selectedCellId: number | null;
+  profile: ChannelProfile | null;
+  unlockedCount: number;
+  hasUsedFreeTrial: boolean;
+  multiSelectMode: boolean;
+  multiSelectedIds: number[];
+  telegramUser: TelegramUser | null;
+  currentUserId: string | null;
+  isTestMode: boolean;
+  hidePendingPhotos?: boolean;
+  lang?: Language;
+  onClose: () => void;
+  onRequireLogin: () => void;
+  onClaim: (payload: ClaimPayload) => void;
+  onToggleLike: (profileId: string) => void;
+  onUpdateProfilePhoto: (profileId: string, photoUrl: string) => void;
+  onEditProfile: (profileId: string, payload: EditProfilePayload) => void;
+  onToast: (message: string) => void;
+}
+
+export function resizeImageFile(file: File, maxSize = 512): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Не удалось прочитать файл'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Некорректный формат изображения'));
+      img.onload = () => {
+        const scale = Math.min(1, maxSize / Math.max(img.width, img.height));
+        const w = Math.max(1, Math.round(img.width * scale));
+        const h = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(String(reader.result));
+          return;
+        }
+        ctx.drawImage(img, 0, 0, w, h);
+        resolve(canvas.toDataURL('image/jpeg', 0.86));
+      };
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+const MAX_DESCRIPTION_LENGTH = 80;
+
+function generateOrderId(): string {
+  const num = Math.floor(100000 + Math.random() * 900000);
+  return `SOTA${num}`;
+}
+
+export const BottomSheet: React.FC<BottomSheetProps> = ({
+  isOpen,
+  selectedCellId,
+  profile,
+  unlockedCount,
+  hasUsedFreeTrial,
+  multiSelectMode,
+  multiSelectedIds,
+  telegramUser,
+  currentUserId,
+  isTestMode,
+  hidePendingPhotos = true,
+  lang = 'ru',
+  onClose,
+  onRequireLogin,
+  onClaim,
+  onToggleLike,
+  onUpdateProfilePhoto,
+  onEditProfile,
+  onToast,
+}) => {
+  const t = TRANSLATIONS[lang];
+  const locale = lang === 'ru' ? 'ru-RU' : 'en-US';
+  const [name, setName] = useState('');
+  const [handle, setHandle] = useState('');
+  const [category, setCategory] = useState<Category>('Бизнес');
+  const [description, setDescription] = useState('');
+  const [uploadedPhoto, setUploadedPhoto] = useState<string | null>(null);
+  const [copiedRef, setCopiedRef] = useState(false);
+  const [pendingOrder, setPendingOrder] = useState<PendingOrder | null>(null);
+  const [checkingStatus, setCheckingStatus] = useState(false);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [submittingOrder, setSubmittingOrder] = useState(false);
+  const [validationError, setValidationError] = useState<string | null>(null);
+
+  const [isEditing, setIsEditing] = useState(false);
+  const [editName, setEditName] = useState('');
+  const [editHandle, setEditHandle] = useState('');
+  const [editCategory, setEditCategory] = useState<Category>('Бизнес');
+  const [editDesc, setEditDesc] = useState('');
+  const [editPhoto, setEditPhoto] = useState<string>('');
+
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const ownerFileInputRef = useRef<HTMLInputElement | null>(null);
+  const editFileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    setValidationError(null);
+    if (!isOpen) {
+      setPendingOrder(null);
+      setCheckingStatus(false);
+      setIsEditing(false);
+    }
+  }, [isOpen, selectedCellId]);
+
+  if (!isOpen) return null;
+
+  const isMultiCheckout = multiSelectMode && multiSelectedIds.length > 0 && !profile;
+  const freeUnlockEnd = CITY_CONFIG.FREE_UNLOCK_START_ID + unlockedCount;
+  const isCoreVipFree =
+    !profile &&
+    selectedCellId !== null &&
+    selectedCellId >= 1 &&
+    selectedCellId <= CITY_CONFIG.CORE_VIP_MAX_ID;
+  const isUnlockedFree =
+    !profile &&
+    selectedCellId !== null &&
+    selectedCellId >= CITY_CONFIG.FREE_UNLOCK_START_ID &&
+    selectedCellId < freeUnlockEnd;
+  const isFoggedFree =
+    !profile && selectedCellId !== null && selectedCellId >= freeUnlockEnd;
+  const isOwnedByMe = Boolean(currentUserId && profile?.ownerId === currentUserId);
+  const totalMultiPrice = multiSelectedIds.length * CITY_CONFIG.FIRST_MONTH_PRICE_RUB;
+
+  const handleCopyReferral = async () => {
+    if (!telegramUser) {
+      onRequireLogin();
+      return;
+    }
+    const url = `${window.location.origin}/?ref=${telegramUser.id}`;
+    try {
+      await navigator.clipboard.writeText(url);
+    } catch {
+      // Fallback ignored in restricted clipboard contexts
+    }
+    setCopiedRef(true);
+    onToast(t.toasts.referralCopied);
+    setTimeout(() => setCopiedRef(false), 2000);
+  };
+
+  const handleFileChange = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+    target: 'claim' | 'edit' | string
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    const imgCheck = validateImageFile(file, lang);
+    if (!imgCheck.ok) {
+      setValidationError(imgCheck.error);
+      onToast(imgCheck.error);
+      return;
+    }
+    setValidationError(null);
+
+    setUploadingPhoto(true);
+    try {
+      const dataUrl = await resizeImageFile(file, 512);
+      const ownerPrefix = telegramUser?.id ? `tg_${telegramUser.id}` : 'guest';
+      const uploadedUrl = await uploadCellImage(dataUrl, ownerPrefix);
+      if (target === 'claim') {
+        setUploadedPhoto(uploadedUrl);
+      } else if (target === 'edit') {
+        setEditPhoto(uploadedUrl);
+      } else {
+        onUpdateProfilePhoto(target, uploadedUrl);
+        onToast(t.toasts.photoUpdated);
+      }
+    } catch {
+      onToast(t.toasts.imageUploadFailed);
+    } finally {
+      setUploadingPhoto(false);
+    }
+  };
+
+  const startEditingProfile = (p: ChannelProfile) => {
+    setValidationError(null);
+    setEditName(p.name);
+    setEditHandle(p.handle);
+    setEditCategory(p.category);
+    setEditDesc(p.description.slice(0, MAX_DESCRIPTION_LENGTH));
+    setEditPhoto(p.clusterPhotoUrl || p.avatarUrl || '');
+    setIsEditing(true);
+  };
+
+  const handleSaveEdit = (profileId: string) => {
+    const trimmedName = editName.trim();
+    if (!trimmedName) {
+      setValidationError(t.validation.nameRequired);
+      onToast(t.validation.nameRequired);
+      return;
+    }
+
+    const finalDesc =
+      editDesc.trim().slice(0, MAX_DESCRIPTION_LENGTH) || t.sheet.defaultDescription;
+    const check = validateCellContent(trimmedName, finalDesc, editHandle, lang);
+    if (!check.ok) {
+      setValidationError(check.error);
+      onToast(check.error);
+      return;
+    }
+    setValidationError(null);
+
+    onEditProfile(profileId, {
+      name: trimmedName,
+      handle: editHandle.trim(),
+      category: editCategory,
+      description: finalDesc,
+      photoUrl: editPhoto || undefined,
+    });
+    setIsEditing(false);
+  };
+
+  const resetForm = () => {
+    setName('');
+    setHandle('');
+    setDescription('');
+    setUploadedPhoto(null);
+    setPendingOrder(null);
+    setValidationError(null);
+  };
+
+  const handleSubmitClaim = async (mode: 'trial' | 'paid') => {
+    if (uploadingPhoto || submittingOrder) return;
+    const trimmedName = name.trim();
+    if (!trimmedName) {
+      setValidationError(t.validation.nameRequired);
+      onToast(t.validation.nameRequired);
+      return;
+    }
+
+    if (mode === 'trial' && !telegramUser) {
+      onRequireLogin();
+      onToast(t.toasts.loginForTrialAction);
+      return;
+    }
+
+    const finalDesc =
+      description.trim().slice(0, MAX_DESCRIPTION_LENGTH) || t.sheet.defaultDescription;
+    const check = validateCellContent(trimmedName, finalDesc, handle, lang);
+    if (!check.ok) {
+      setValidationError(check.error);
+      onToast(check.error);
+      return;
+    }
+    setValidationError(null);
+
+    const targetIds = isMultiCheckout
+      ? multiSelectedIds
+      : selectedCellId !== null
+      ? [selectedCellId]
+      : [];
+    if (targetIds.length === 0) return;
+
+    const payload: ClaimPayload = {
+      cellIds: targetIds,
+      name: trimmedName,
+      handle: handle.trim(),
+      category,
+      description: finalDesc,
+      mode,
+      photoUrl: uploadedPhoto || undefined,
+    };
+
+    if (mode === 'trial') {
+      onClaim(payload);
+      resetForm();
+      return;
+    }
+
+    // Paid placement enters Telegram Bot payment step and inserts pending order into Supabase
+    const orderId = generateOrderId();
+    const totalRub = targetIds.length * CITY_CONFIG.FIRST_MONTH_PRICE_RUB;
+    setSubmittingOrder(true);
+    try {
+      await createPendingOrder({
+        orderId,
+        telegramId: telegramUser?.id ?? null,
+        cellIds: targetIds,
+        amountRub: totalRub,
+        channelName: trimmedName,
+        handle: handle.trim(),
+        category,
+        description: finalDesc,
+        photoUrl: uploadedPhoto || undefined,
+      });
+    } finally {
+      setSubmittingOrder(false);
+    }
+
+    setPendingOrder({
+      orderId,
+      totalRub,
+      payload: { ...payload, orderId },
+      confirmedByBot: false,
+    });
+  };
+
+  const handleCheckPaymentStatus = async () => {
+    if (!pendingOrder || checkingStatus) return;
+    setCheckingStatus(true);
+    try {
+      const remoteStatus = await checkOrderStatus(pendingOrder.orderId);
+      if (remoteStatus === 'paid' || pendingOrder.confirmedByBot) {
+        onClaim({ ...pendingOrder.payload, orderId: pendingOrder.orderId });
+        resetForm();
+      } else {
+        onToast(t.toasts.paymentNotConfirmed(pendingOrder.orderId));
+      }
+    } finally {
+      setCheckingStatus(false);
+    }
+  };
+
+  const handleSimulateBotPayment = async () => {
+    if (!pendingOrder || submittingOrder) return;
+    setSubmittingOrder(true);
+    try {
+      await markOrderPaid(pendingOrder.orderId);
+      onClaim({ ...pendingOrder.payload, orderId: pendingOrder.orderId });
+      resetForm();
+    } finally {
+      setSubmittingOrder(false);
+    }
+  };
+
+  const renderClaimForm = (heading: string, subtitle: string) => (
+    <div className="space-y-4">
+      <div>
+        <h2 className="text-lg font-bold text-slate-50">{heading}</h2>
+        <p className="text-xs text-slate-400 mt-1 leading-relaxed">{subtitle}</p>
+      </div>
+
+      <div className="space-y-3">
+        {/* Standard image/avatar upload with instant preview */}
+        <div className="flex items-center gap-3 p-3 rounded-2xl bg-[#090B10] border border-white/10">
+          {uploadedPhoto ? (
+            <img
+              src={uploadedPhoto}
+              alt={t.sheet.coverTitle}
+              className="w-14 h-14 rounded-xl object-cover border border-amber-400/40 shrink-0"
+            />
+          ) : (
+            <div className="w-14 h-14 rounded-xl bg-white/[0.04] border border-dashed border-white/15 flex items-center justify-center text-slate-500 shrink-0">
+              <ImagePlus className="w-5 h-5" />
+            </div>
+          )}
+
+          <div className="flex-1 min-w-0">
+            <p className="text-xs font-semibold text-slate-200">
+              {uploadingPhoto
+                ? t.sheet.uploadingPhoto
+                : uploadedPhoto
+                ? t.sheet.photoSelected
+                : t.sheet.photoPlaceholder}
+            </p>
+            <p className="text-[11px] text-slate-500 truncate mt-0.5">
+              {t.sheet.photoFormats}
+            </p>
+          </div>
+
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            onChange={(e) => handleFileChange(e, 'claim')}
+            className="hidden"
+          />
+
+          {uploadedPhoto ? (
+            <button
+              type="button"
+              disabled={uploadingPhoto}
+              onClick={() => setUploadedPhoto(null)}
+              className="min-h-[38px] min-w-[38px] rounded-xl bg-white/5 hover:bg-white/10 text-slate-400 hover:text-rose-300 flex items-center justify-center shrink-0 disabled:opacity-50"
+              aria-label={t.sheet.deletePhoto}
+            >
+              <Trash2 className="w-4 h-4" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={uploadingPhoto}
+              onClick={() => fileInputRef.current?.click()}
+              className="min-h-[38px] px-3 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold text-slate-100 shrink-0 disabled:opacity-50"
+            >
+              {uploadingPhoto ? t.sheet.uploadingBtn : t.sheet.uploadBtn}
+            </button>
+          )}
+        </div>
+
+        <div>
+          <label className="block text-xs font-medium text-slate-400 mb-1">
+            {t.sheet.nameLabel} <span className="text-rose-400">*</span>
+          </label>
+          <input
+            type="text"
+            required
+            value={name}
+            onChange={(e) => {
+              setValidationError(null);
+              setName(e.target.value);
+            }}
+            placeholder={t.sheet.namePlaceholder}
+            className={`w-full min-h-[44px] px-3.5 rounded-xl bg-[#090B10] border text-sm text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-amber-400/70 ${
+              validationError === t.validation.nameRequired
+                ? 'border-rose-500/70'
+                : 'border-white/10'
+            }`}
+          />
+        </div>
+
+        <div className="grid grid-cols-2 gap-2.5">
+          <div>
+            <label className="block text-xs font-medium text-slate-400 mb-1">
+              {t.sheet.telegramLabel}
+            </label>
+            <input
+              type="text"
+              value={handle}
+              onChange={(e) => {
+                setValidationError(null);
+                setHandle(e.target.value);
+              }}
+              placeholder={t.sheet.telegramPlaceholder}
+              className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#090B10] border border-white/10 text-sm text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-amber-400/70"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-400 mb-1">
+              {t.sheet.categoryLabel}
+            </label>
+            <select
+              value={category}
+              onChange={(e) => setCategory(e.target.value as Category)}
+              className="w-full min-h-[44px] px-3 rounded-xl bg-[#090B10] border border-white/10 text-sm text-slate-100 focus:outline-none focus:border-amber-400/70"
+            >
+              {CATEGORIES.map((cat) => (
+                <option key={cat} value={cat}>
+                  {t.categories[cat]}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <div>
+          <div className="flex items-center justify-between mb-1">
+            <label className="text-xs font-medium text-slate-400">
+              {t.sheet.descriptionLabel}
+            </label>
+            <span
+              className={`font-mono-num text-[11px] ${
+                description.length >= MAX_DESCRIPTION_LENGTH
+                  ? 'text-rose-400 font-semibold'
+                  : description.length >= 65
+                  ? 'text-amber-400 font-semibold'
+                  : 'text-slate-500'
+              }`}
+            >
+              {description.length} / {MAX_DESCRIPTION_LENGTH}
+            </span>
+          </div>
+          <textarea
+            rows={2}
+            maxLength={MAX_DESCRIPTION_LENGTH}
+            value={description}
+            onChange={(e) => {
+              setValidationError(null);
+              setDescription(e.target.value.slice(0, MAX_DESCRIPTION_LENGTH));
+            }}
+            placeholder={t.sheet.descriptionPlaceholder}
+            className="w-full px-3.5 py-2.5 rounded-xl bg-[#090B10] border border-white/10 text-sm text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-amber-400/70 resize-none"
+          />
+        </div>
+
+        {validationError && (
+          <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/35 text-xs text-rose-200 flex items-start gap-2">
+            <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+            <span>{validationError}</span>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+
+  const renderPaymentStep = (order: PendingOrder) => {
+    const botPayUrl = `https://t.me/${CITY_CONFIG.TELEGRAM_BOT_USERNAME}?start=pay_${order.orderId}`;
+    return (
+      <div className="space-y-4">
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setPendingOrder(null)}
+            className="min-h-[36px] px-2.5 -ml-2 rounded-xl text-xs font-medium text-slate-400 hover:text-white hover:bg-white/5 inline-flex items-center gap-1"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span>{t.sheet.change}</span>
+          </button>
+        </div>
+
+        <div>
+          <h2 className="text-lg font-bold text-slate-50">{t.sheet.paymentTitle}</h2>
+          <p className="text-xs text-slate-400 mt-1 leading-relaxed">
+            {t.sheet.paymentSubtitle}
+          </p>
+        </div>
+
+        {/* Order Summary */}
+        <div className="p-4 rounded-2xl bg-[#090B10] border border-white/10 space-y-2.5 text-xs">
+          <div className="flex items-center justify-between text-slate-400">
+            <span>{t.sheet.orderNumber}</span>
+            <span className="font-mono-num font-semibold text-slate-200">#{order.orderId}</span>
+          </div>
+          <div className="flex items-center justify-between text-slate-400 gap-3">
+            <span className="shrink-0">{t.sheet.channelLabel}</span>
+            <span className="font-semibold text-slate-100 truncate">
+              {order.payload.name} ({order.payload.handle})
+            </span>
+          </div>
+          <div className="flex items-center justify-between text-slate-400 gap-3">
+            <span className="shrink-0">{t.sheet.selectedCellsLabel}</span>
+            <span className="font-mono-num text-slate-200 text-right">
+              {order.payload.cellIds.map((id) => `#${id}`).join(', ')}
+            </span>
+          </div>
+          <div className="pt-2.5 border-t border-white/10 flex items-center justify-between">
+            <span className="text-slate-300 font-semibold">{t.sheet.totalFor30Days}</span>
+            <span className="text-base font-bold font-mono-num text-amber-400">
+              {order.totalRub.toLocaleString(locale)} ₽
+            </span>
+          </div>
+        </div>
+
+        <div className="space-y-2.5 pt-1">
+          <a
+            href={botPayUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="w-full min-h-[48px] rounded-xl bg-[#2AABEE] hover:bg-[#229ED9] text-white font-bold text-sm flex items-center justify-center gap-2 active:scale-[0.98] transition-transform shadow-lg"
+          >
+            <Send className="w-4 h-4" />
+            <span>{t.sheet.payInBotBtn}</span>
+          </a>
+
+          <button
+            type="button"
+            onClick={handleCheckPaymentStatus}
+            disabled={checkingStatus}
+            className="w-full min-h-[44px] rounded-xl bg-white/[0.06] hover:bg-white/10 border border-white/10 text-slate-100 font-semibold text-xs flex items-center justify-center gap-2 active:scale-[0.98] transition-transform disabled:opacity-60"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${checkingStatus ? 'animate-spin' : ''}`} />
+            <span>{t.sheet.checkPaymentBtn}</span>
+          </button>
+
+          {isTestMode && (
+            <button
+              type="button"
+              onClick={handleSimulateBotPayment}
+              className="w-full min-h-[44px] rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 font-semibold text-xs flex items-center justify-center gap-2 active:scale-[0.98] transition-transform"
+            >
+              <CheckCircle2 className="w-4 h-4" />
+              <span>{t.sheet.simulateBotPayBtn}</span>
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end md:items-center md:justify-center">
+      <div
+        className="absolute inset-0 bg-black/60 backdrop-blur-xs"
+        onClick={onClose}
+        aria-hidden="true"
+      />
+      <section
+        role="dialog"
+        aria-modal="true"
+        className="relative w-full md:max-w-lg max-h-[85dvh] bg-[#131824] border-t md:border border-white/10 rounded-t-3xl md:rounded-3xl flex flex-col shadow-2xl overflow-hidden"
+      >
+        {/* Drag handle */}
+        <div className="flex items-center justify-between px-5 pt-3 pb-2 shrink-0">
+          <div className="w-10" />
+          <div className="w-10 h-1 rounded-full bg-white/20 md:hidden" />
+          <button
+            type="button"
+            onClick={onClose}
+            className="w-10 h-10 -mr-2 rounded-full flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/10"
+            aria-label={t.sheet.close}
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <div className="px-5 pb-6 overflow-y-auto flex-1 space-y-5">
+          {/* 0. PENDING BOT PAYMENT STEP */}
+          {pendingOrder && renderPaymentStep(pendingOrder)}
+
+          {/* 1. FOUNDER CELL #0 */}
+          {!pendingOrder && profile?.isFounder && (
+            <div className="space-y-4">
+              <div className="flex items-center gap-3.5">
+                <img
+                  src={profile.avatarUrl}
+                  alt={profile.name}
+                  referrerPolicy="no-referrer"
+                  className="w-16 h-16 rounded-2xl object-cover border border-amber-400/50 shrink-0"
+                />
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 text-xs text-amber-300 font-medium">
+                    <span>{t.sheet.founderBadge}</span>
+                    <span aria-hidden="true">·</span>
+                    <span>{t.categories[profile.category]}</span>
+                  </div>
+                  <h2 className="text-xl font-bold text-white truncate mt-0.5">{profile.name}</h2>
+                  <p className="text-xs text-slate-400 font-mono-num">{profile.handle}</p>
+                </div>
+              </div>
+
+              <p className="text-sm text-slate-300 leading-relaxed">{profile.description}</p>
+
+              <div className="flex items-center gap-2 text-xs text-slate-400 py-2 border-y border-white/10">
+                <Lock className="w-4 h-4 text-amber-400 shrink-0" />
+                <span>{t.sheet.founderLockNote}</span>
+              </div>
+
+              <a
+                href={profile.telegramUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-full min-h-[48px] rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm flex items-center justify-center gap-2 active:scale-[0.98] transition-transform"
+              >
+                <span>{t.sheet.openTelegram}</span>
+                <ExternalLink className="w-4 h-4" />
+              </a>
+            </div>
+          )}
+
+          {/* 2. OCCUPIED CELL (non-founder) */}
+          {!pendingOrder && profile && !profile.isFounder && (
+            isEditing && isOwnedByMe ? (
+              <div className="space-y-4">
+                <div className="flex items-center justify-between">
+                  <button
+                    type="button"
+                    onClick={() => setIsEditing(false)}
+                    className="min-h-[36px] px-2.5 -ml-2 rounded-xl text-xs font-medium text-slate-400 hover:text-white hover:bg-white/5 inline-flex items-center gap-1"
+                  >
+                    <ArrowLeft className="w-4 h-4" />
+                    <span>{t.sheet.back}</span>
+                  </button>
+                  <span className="text-xs font-bold text-white">{t.sheet.editTitle}</span>
+                </div>
+
+                <div className="flex items-center gap-3 p-3 rounded-2xl bg-[#090B10] border border-white/10">
+                  {editPhoto ? (
+                    <img
+                      src={editPhoto}
+                      alt={t.sheet.coverTitle}
+                      className="w-14 h-14 rounded-xl object-cover border border-amber-400/40 shrink-0"
+                    />
+                  ) : (
+                    <div className="w-14 h-14 rounded-xl bg-white/[0.04] border border-dashed border-white/15 flex items-center justify-center text-slate-500 shrink-0">
+                      <ImagePlus className="w-5 h-5" />
+                    </div>
+                  )}
+                  <div className="flex-1 min-w-0">
+                    <p className="text-xs font-semibold text-slate-200">{t.sheet.coverTitle}</p>
+                    <p className="text-[11px] text-slate-500 truncate mt-0.5">
+                      {t.sheet.photoFormats}
+                    </p>
+                  </div>
+                  <input
+                    ref={editFileInputRef}
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    onChange={(e) => handleFileChange(e, 'edit')}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    disabled={uploadingPhoto}
+                    onClick={() => editFileInputRef.current?.click()}
+                    className="min-h-[38px] px-3 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold text-slate-100 shrink-0 disabled:opacity-50"
+                  >
+                    {uploadingPhoto ? t.sheet.uploadingBtn : t.sheet.replaceBtn}
+                  </button>
+                </div>
+
+                <div className="space-y-3">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-400 mb-1">
+                      {t.sheet.nameLabel} <span className="text-rose-400">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={editName}
+                      onChange={(e) => {
+                        setValidationError(null);
+                        setEditName(e.target.value);
+                      }}
+                      className={`w-full min-h-[44px] px-3.5 rounded-xl bg-[#090B10] border text-sm text-slate-100 focus:outline-none focus:border-amber-400/70 ${
+                        validationError === t.validation.nameRequired
+                          ? 'border-rose-500/70'
+                          : 'border-white/10'
+                      }`}
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block text-xs font-medium text-slate-400 mb-1">
+                        {t.sheet.telegramLabel}
+                      </label>
+                      <input
+                        type="text"
+                        value={editHandle}
+                        onChange={(e) => {
+                          setValidationError(null);
+                          setEditHandle(e.target.value);
+                        }}
+                        className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#090B10] border border-white/10 text-sm text-slate-100 focus:outline-none focus:border-amber-400/70"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-slate-400 mb-1">
+                        {t.sheet.categoryLabel}
+                      </label>
+                      <select
+                        value={editCategory}
+                        onChange={(e) => setEditCategory(e.target.value as Category)}
+                        className="w-full min-h-[44px] px-3 rounded-xl bg-[#090B10] border border-white/10 text-sm text-slate-100 focus:outline-none focus:border-amber-400/70"
+                      >
+                        {CATEGORIES.map((cat) => (
+                          <option key={cat} value={cat}>
+                            {t.categories[cat]}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="text-xs font-medium text-slate-400">
+                        {t.sheet.descriptionLabel}
+                      </label>
+                      <span
+                        className={`font-mono-num text-[11px] ${
+                          editDesc.length >= MAX_DESCRIPTION_LENGTH
+                            ? 'text-rose-400 font-semibold'
+                            : editDesc.length >= 65
+                            ? 'text-amber-400 font-semibold'
+                            : 'text-slate-500'
+                        }`}
+                      >
+                        {editDesc.length} / {MAX_DESCRIPTION_LENGTH}
+                      </span>
+                    </div>
+                    <textarea
+                      rows={3}
+                      maxLength={MAX_DESCRIPTION_LENGTH}
+                      value={editDesc}
+                      onChange={(e) => {
+                        setValidationError(null);
+                        setEditDesc(e.target.value.slice(0, MAX_DESCRIPTION_LENGTH));
+                      }}
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#090B10] border border-white/10 text-sm text-slate-100 focus:outline-none focus:border-amber-400/70 resize-none"
+                    />
+                  </div>
+                </div>
+
+                {validationError && (
+                  <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/35 text-xs text-rose-200 flex items-start gap-2">
+                    <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                    <span>{validationError}</span>
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => handleSaveEdit(profile.id)}
+                  className="w-full min-h-[48px] rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm"
+                >
+                  {t.sheet.saveChanges}
+                </button>
+              </div>
+            ) : (
+            <div className="space-y-4">
+              <div className="flex items-start gap-3.5">
+                {profile.clusterPhotoUrl || profile.avatarUrl ? (
+                  hidePendingPhotos && profile.moderationStatus === 'pending' ? (
+                    <div className="w-16 h-16 rounded-2xl bg-[#182032] border border-amber-400/35 flex flex-col items-center justify-center gap-1 text-amber-300 shrink-0 px-1 text-center">
+                      <Clock className="w-4 h-4" />
+                      <span className="text-[9px] font-semibold leading-tight">
+                        {t.sheet.pendingCheckShort}
+                      </span>
+                    </div>
+                  ) : (
+                    <img
+                      src={profile.clusterPhotoUrl || profile.avatarUrl}
+                      alt={profile.name}
+                      referrerPolicy="no-referrer"
+                      className="w-16 h-16 rounded-2xl object-cover border border-white/15 shrink-0"
+                    />
+                  )
+                ) : (
+                  <div className="w-16 h-16 rounded-2xl bg-white/5 border border-white/15 flex items-center justify-center text-lg font-bold text-slate-300 shrink-0">
+                    {profile.name.slice(0, 2).toUpperCase()}
+                  </div>
+                )}
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center flex-wrap gap-1.5 text-xs text-slate-400">
+                    <span style={{ color: CATEGORY_ACCENTS[profile.category] }} className="font-semibold">
+                      {t.categories[profile.category]}
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span className="font-mono-num">
+                      {profile.cellIds.length > 1
+                        ? t.sheet.clusterLabel(profile.cellIds.length)
+                        : t.sheet.cellLabel(profile.cellIds[0])}
+                    </span>
+                    {profile.moderationStatus === 'pending' && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/35 text-[10px] font-semibold text-amber-300">
+                        <Clock className="w-2.5 h-2.5" />
+                        <span>{t.sheet.pendingModerationBadge}</span>
+                      </span>
+                    )}
+                  </div>
+                  <h2 className="text-xl font-bold text-white truncate mt-0.5">{profile.name}</h2>
+                  <p className="text-xs text-slate-400 font-mono-num">{profile.handle}</p>
+                </div>
+              </div>
+
+              <p className="text-sm text-slate-300 leading-relaxed">{profile.description}</p>
+
+              <div className="flex items-center justify-between py-2.5 border-y border-white/10 text-xs">
+                <span className="text-slate-400">
+                  {t.sheet.daysRemaining}{' '}
+                  <strong className="text-slate-100 font-mono-num">
+                    {t.sheet.daysShort(profile.daysLeft)}
+                  </strong>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onToggleLike(profile.id)}
+                  className={`inline-flex items-center gap-1.5 px-3 min-h-[38px] rounded-xl border transition-colors ${
+                    profile.likedByMe
+                      ? 'bg-rose-500/15 border-rose-500/40 text-rose-300'
+                      : 'bg-white/[0.04] border-white/10 text-slate-300 hover:bg-white/10'
+                  }`}
+                >
+                  <Heart className={`w-4 h-4 ${profile.likedByMe ? 'fill-rose-400 text-rose-400' : ''}`} />
+                  <span className="font-mono-num font-semibold">{profile.likes}</span>
+                </button>
+              </div>
+
+              {isOwnedByMe && (
+                <div className="p-3.5 rounded-2xl bg-white/[0.04] border border-white/10 space-y-2.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-semibold text-slate-200 flex items-center gap-1.5">
+                      <UserPlus className="w-4 h-4 text-emerald-400" />
+                      <span>{t.sheet.inviteFriend}</span>
+                    </span>
+                    <span className="font-mono-num text-emerald-300">
+                      +{profile.bonusDaysApplied ?? 0} / {t.sheet.daysShort(CITY_CONFIG.MAX_REFERRAL_BONUS_DAYS)}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleCopyReferral}
+                    className="w-full min-h-[42px] rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-xs font-semibold flex items-center justify-center gap-2"
+                  >
+                    {copiedRef ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                    <span>
+                      {copiedRef
+                        ? t.sheet.copyReferralCopied
+                        : t.sheet.copyReferralBtn(telegramUser?.id ?? '')}
+                    </span>
+                  </button>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      ref={ownerFileInputRef}
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      onChange={(e) => handleFileChange(e, profile.id)}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      disabled={uploadingPhoto}
+                      onClick={() => ownerFileInputRef.current?.click()}
+                      className="min-h-[42px] px-2.5 rounded-xl bg-white/[0.05] hover:bg-white/10 border border-white/10 text-slate-200 text-xs font-semibold flex items-center justify-center gap-1.5 disabled:opacity-50"
+                    >
+                      <ImagePlus className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                      <span className="truncate">
+                        {uploadingPhoto ? t.sheet.uploadingBtn : t.sheet.updatePhotoBtn}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => startEditingProfile(profile)}
+                      className="min-h-[42px] px-2.5 rounded-xl bg-white/[0.05] hover:bg-white/10 border border-white/10 text-slate-200 text-xs font-semibold flex items-center justify-center gap-1.5"
+                    >
+                      <Pencil className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                      <span className="truncate">{t.sheet.editBtn}</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <a
+                href={profile.telegramUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-full min-h-[48px] rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm flex items-center justify-center gap-2 active:scale-[0.98] transition-transform"
+              >
+                <span>{t.sheet.openTelegram}</span>
+                <ExternalLink className="w-4 h-4" />
+              </a>
+            </div>
+            )
+          )}
+
+          {/* 3. MULTI-SELECT CHECKOUT */}
+          {!pendingOrder && isMultiCheckout && (
+            <div className="space-y-4">
+              {renderClaimForm(
+                t.sheet.multiHeading(multiSelectedIds.length),
+                t.sheet.multiSubtitle(multiSelectedIds.map((id) => `#${id}`).join(', '))
+              )}
+
+              <div className="pt-2 space-y-2">
+                <button
+                  type="button"
+                  onClick={() => handleSubmitClaim('paid')}
+                  className="w-full min-h-[48px] rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm flex items-center justify-center active:scale-[0.98] transition-transform"
+                >
+                  {t.sheet.proceedToPayment(totalMultiPrice)}
+                </button>
+                <p className="text-[11px] text-center text-slate-400">
+                  {t.sheet.multiPriceHint(
+                    CITY_CONFIG.FIRST_MONTH_PRICE_RUB,
+                    CITY_CONFIG.RENEWAL_PRICE_RUB
+                  )}
+                </p>
+              </div>
+            </div>
+          )}
+
+          {/* 4. INNER CORE VIP CELL (#1..#126) — PAID ONLY */}
+          {!pendingOrder && isCoreVipFree && !isMultiCheckout && selectedCellId !== null && (
+            <div className="space-y-4">
+              <div className="px-3.5 py-2.5 rounded-2xl bg-amber-500/12 border border-amber-400/35 text-xs font-semibold text-amber-200 leading-relaxed">
+                {t.sheet.coreVipBadge}
+              </div>
+
+              {renderClaimForm(
+                t.sheet.coreVipHeading(selectedCellId),
+                t.sheet.coreVipSubtitle
+              )}
+
+              <div className="space-y-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => handleSubmitClaim('paid')}
+                  className="w-full min-h-[48px] rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm flex items-center justify-center active:scale-[0.98] transition-transform"
+                >
+                  {t.sheet.paidButton(CITY_CONFIG.PAID_DAYS, CITY_CONFIG.FIRST_MONTH_PRICE_RUB)}
+                </button>
+                <p className="text-[11px] text-center text-slate-400">
+                  {t.sheet.renewalHint(CITY_CONFIG.RENEWAL_PRICE_RUB)}
+                </p>
+              </div>
+            </div>
+          )}
+
+          {/* 5. FREE UNLOCKED OUTER CELL (#127+) */}
+          {!pendingOrder && isUnlockedFree && !isMultiCheckout && selectedCellId !== null && (
+            <div className="space-y-4">
+              {renderClaimForm(
+                t.sheet.unlockedHeading(selectedCellId),
+                t.sheet.unlockedSubtitle
+              )}
+
+              <div className="space-y-2.5 pt-2">
+                {!telegramUser ? (
+                  <button
+                    type="button"
+                    onClick={onRequireLogin}
+                    className="w-full min-h-[48px] rounded-xl bg-[#2AABEE] hover:bg-[#229ED9] text-white font-bold text-sm flex items-center justify-center gap-2 active:scale-[0.98] transition-transform"
+                  >
+                    <Send className="w-4 h-4" />
+                    <span>{t.sheet.loginForTrialBtn}</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={hasUsedFreeTrial}
+                    onClick={() => handleSubmitClaim('trial')}
+                    className={`w-full min-h-[48px] rounded-xl font-bold text-sm flex items-center justify-center transition-transform ${
+                      hasUsedFreeTrial
+                        ? 'bg-white/5 text-slate-500 border border-white/10 cursor-not-allowed'
+                        : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 active:scale-[0.98]'
+                    }`}
+                  >
+                    {hasUsedFreeTrial
+                      ? t.sheet.trialUsedBtn(telegramUser.username)
+                      : t.sheet.claimTrialBtn(CITY_CONFIG.TRIAL_DAYS)}
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => handleSubmitClaim('paid')}
+                  className="w-full min-h-[48px] rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm flex items-center justify-center active:scale-[0.98] transition-transform"
+                >
+                  {t.sheet.paidButton(CITY_CONFIG.PAID_DAYS, CITY_CONFIG.FIRST_MONTH_PRICE_RUB)}
+                </button>
+                <p className="text-[11px] text-center text-slate-400">
+                  {t.sheet.unlockedHint(CITY_CONFIG.RENEWAL_PRICE_RUB)}
+                </p>
+              </div>
+            </div>
+          )}
+
+          {/* 6. FREE FOGGED CELL */}
+          {!pendingOrder && isFoggedFree && !isMultiCheckout && selectedCellId !== null && (
+            <div className="space-y-4">
+              {renderClaimForm(
+                t.sheet.fogHeading(selectedCellId),
+                t.sheet.fogSubtitle(
+                  (
+                    selectedCellId -
+                    CITY_CONFIG.FREE_UNLOCK_START_ID +
+                    1
+                  ).toLocaleString(locale),
+                  unlockedCount.toLocaleString(locale)
+                )
+              )}
+
+              <div className="space-y-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => handleSubmitClaim('paid')}
+                  className="w-full min-h-[48px] rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm flex items-center justify-center active:scale-[0.98] transition-transform"
+                >
+                  {t.sheet.paidButton(CITY_CONFIG.PAID_DAYS, CITY_CONFIG.FIRST_MONTH_PRICE_RUB)}
+                </button>
+                <p className="text-[11px] text-center text-slate-400">
+                  {t.sheet.renewalHint(CITY_CONFIG.RENEWAL_PRICE_RUB)}
+                </p>
+              </div>
+            </div>
+          )}
+        </div>
+      </section>
+    </div>
+  );
+};
