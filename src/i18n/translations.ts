@@ -54,6 +54,14 @@ export interface Translations {
     close: string;
     activeCells: string;
     daysLeft: string;
+    myCellsTitle: string;
+    myCellsEmpty: string;
+    syncingCells: string;
+    statusPending: string;
+    statusApproved: string;
+    daysRemainingBadge: (days: number) => string;
+    findOnMap: string;
+    renewBtn: (priceRub: number) => string;
     myCellPrefix: (name: string) => string;
     logout: string;
     description: string;
@@ -163,7 +171,9 @@ export interface Translations {
     coverTitle: string;
     saveChanges: string;
     paymentTitle: string;
+    renewalPaymentTitle: string;
     paymentSubtitle: string;
+    renewalPaymentSubtitle: string;
     orderNumber: string;
     channelLabel: string;
     selectedCellsLabel: string;
@@ -330,11 +340,19 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       exit: 'Выйти',
     },
     loginModal: {
-      titleProfile: 'Профиль Telegram',
+      titleProfile: 'Личный кабинет',
       titleLogin: 'Вход через Telegram',
       close: 'Закрыть',
       activeCells: 'Активных сот',
       daysLeft: 'Осталось дней',
+      myCellsTitle: 'Мои соты',
+      myCellsEmpty: 'У вас пока нет активных сот. Выберите свободную ячейку на карте!',
+      syncingCells: 'Обновляем...',
+      statusPending: 'На проверке',
+      statusApproved: 'Одобрено',
+      daysRemainingBadge: (days) => `Осталось ${days} дн.`,
+      findOnMap: 'Найти на карте',
+      renewBtn: (priceRub) => `Продлить (+30 дней • ${priceRub} ₽)`,
       myCellPrefix: (name) => `Моя сота: ${name}`,
       logout: 'Выйти из аккаунта',
       description:
@@ -462,8 +480,11 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       coverTitle: 'Обложка соты',
       saveChanges: 'Сохранить изменения',
       paymentTitle: 'Оплата размещения',
+      renewalPaymentTitle: 'Продление размещения (+30 дней)',
       paymentSubtitle:
         'После оплаты картой или по СБП соты автоматически появятся на карте, а уведомление придёт в Telegram.',
+      renewalPaymentSubtitle:
+        'После оплаты через Tribute срок размещения выбранных сот автоматически продлится на 30 дней.',
       orderNumber: 'Номер заказа',
       channelLabel: 'Канал',
       selectedCellsLabel: 'Выбранные соты',
@@ -654,11 +675,19 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       exit: 'Exit',
     },
     loginModal: {
-      titleProfile: 'Telegram Profile',
+      titleProfile: 'Personal Cabinet',
       titleLogin: 'Telegram Login',
       close: 'Close',
       activeCells: 'Active cells',
       daysLeft: 'Days left',
+      myCellsTitle: 'My Cells',
+      myCellsEmpty: 'You have no active cells yet. Select an open cell on the map!',
+      syncingCells: 'Refreshing...',
+      statusPending: 'Pending review',
+      statusApproved: 'Approved',
+      daysRemainingBadge: (days) => `${days}d left`,
+      findOnMap: 'Find on map',
+      renewBtn: (priceRub) => `Extend (+30 days • ${priceRub} ₽)`,
       myCellPrefix: (name) => `My cell: ${name}`,
       logout: 'Log out',
       description:
@@ -787,8 +816,11 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       coverTitle: 'Cell cover',
       saveChanges: 'Save changes',
       paymentTitle: 'Placement Payment',
+      renewalPaymentTitle: 'Extend Placement (+30 days)',
       paymentSubtitle:
         'After paying by card or SBP, your cells will automatically appear on the map and a notification will be sent via Telegram.',
+      renewalPaymentSubtitle:
+        'After paying via Tribute, your selected cells will automatically be extended by 30 days.',
       orderNumber: 'Order ID',
       channelLabel: 'Channel',
       selectedCellsLabel: 'Selected cells',

@@ -59,6 +59,20 @@ export function normalizeTelegramUrl(rawHandle: string): { handle: string; url: 
   }
 }
 
+export function isSameOwner(
+  ownerId?: string | number | null,
+  telegramUserId?: string | number | null
+): boolean {
+  if (ownerId == null || telegramUserId == null) return false;
+  const rawOwner = String(ownerId).trim();
+  const rawUser = String(telegramUserId).trim();
+  if (!rawOwner || !rawUser) return false;
+  if (rawOwner === rawUser) return true;
+  const normOwner = rawOwner.replace(/^tg_/i, '');
+  const normUser = rawUser.replace(/^tg_/i, '');
+  return normOwner !== '' && normOwner === normUser;
+}
+
 export interface CitySettingsRow {
   id?: number;
   unlocked_count?: number;
@@ -69,7 +83,7 @@ export interface CitySettingsRow {
 export interface CellRow {
   cell_id: number;
   profile_id?: string | null;
-  owner_id?: string | null;
+  owner_id?: string | number | null;
   name?: string | null;
   handle?: string | null;
   telegram_url?: string | null;
@@ -223,11 +237,19 @@ export function mapRowsToProfiles(rows: CellRow[]): ChannelProfile[] {
     const cellId = Number(row.cell_id);
     if (!Number.isFinite(cellId)) continue;
 
+    const isFounder = Boolean(row.is_founder || cellId === 0);
+    const ownerIdStr =
+      row.owner_id != null && String(row.owner_id).trim() !== ''
+        ? String(row.owner_id).trim()
+        : isFounder
+        ? 'founder_system'
+        : `owner_${cellId}`;
+
     const groupKey =
       row.profile_id ||
-      (row.is_founder || cellId === 0
+      (isFounder
         ? 'founder_0'
-        : `${row.owner_id || 'anon'}::${row.name || ''}::${row.handle || ''}`);
+        : `${ownerIdStr}::${row.name || ''}::${row.handle || ''}`);
 
     const existing = grouped.get(groupKey);
     if (existing) {
@@ -243,11 +265,13 @@ export function mapRowsToProfiles(rows: CellRow[]): ChannelProfile[] {
       const rowDays = computeDaysLeft(row.expires_at);
       if (rowDays > existing.daysLeft) {
         existing.daysLeft = rowDays;
+        if (row.expires_at) {
+          existing.expiresAt = row.expires_at;
+        }
       }
       continue;
     }
 
-    const isFounder = Boolean(row.is_founder || cellId === 0);
     const modStatus: 'pending' | 'approved' | undefined =
       row.moderation_status === 'pending'
         ? 'pending'
@@ -257,7 +281,7 @@ export function mapRowsToProfiles(rows: CellRow[]): ChannelProfile[] {
 
     grouped.set(groupKey, {
       id: row.profile_id || (isFounder ? 'founder_0' : `cell_${cellId}`),
-      ownerId: row.owner_id || (isFounder ? 'founder_system' : `owner_${cellId}`),
+      ownerId: ownerIdStr,
       name: row.name || (isFounder ? 'Сота Сити · Штаб' : `Сота #${cellId}`),
       handle: row.handle || '@sota_city',
       telegramUrl: row.telegram_url || 'https://t.me/sota_city_hq',
@@ -266,6 +290,7 @@ export function mapRowsToProfiles(rows: CellRow[]): ChannelProfile[] {
       avatarUrl: row.avatar_url || row.cluster_photo_url || '',
       clusterPhotoUrl: row.cluster_photo_url || undefined,
       daysLeft: isFounder ? 999 : computeDaysLeft(row.expires_at),
+      expiresAt: row.expires_at || undefined,
       bonusDaysApplied: typeof row.bonus_days_applied === 'number' ? row.bonus_days_applied : 0,
       likes: typeof row.likes === 'number' ? row.likes : 0,
       likedByMe: false,

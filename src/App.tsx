@@ -13,6 +13,7 @@ import {
   LocateFixed,
   LogOut,
   MapPin,
+  RefreshCw,
   RotateCcw,
   Search,
   Send,
@@ -48,11 +49,13 @@ import {
   TRANSLATIONS,
 } from './i18n/translations';
 import {
+  computeDaysLeft,
   computeExpiresAt,
   deleteCellsByIds,
   extractSupabaseErrorMessage,
   fetchActiveCells,
   fetchCitySettings,
+  isSameOwner,
   markOrderPaid,
   markUserFreeTrialUsed,
   normalizeTelegramUrl,
@@ -276,6 +279,11 @@ export default function App() {
     return true;
   });
   const [loginModalOpen, setLoginModalOpen] = useState(false);
+  const [refreshingCabinet, setRefreshingCabinet] = useState(false);
+  const [renewalRequest, setRenewalRequest] = useState<{
+    profile: ChannelProfile;
+    nonce: number;
+  } | null>(null);
   const [recenterNonce, setRecenterNonce] = useState(0);
   const [focusTarget, setFocusTarget] = useState<{ cellId: number; nonce: number } | null>(null);
   const [hoverInfo, setHoverInfo] = useState<HoveredCellInfo | null>(null);
@@ -431,6 +439,51 @@ export default function App() {
     }
   }, [profiles, unlockedCount, telegramUser, usedTrialTelegramIds, hidePendingPhotosOnMap]);
 
+  // Re-fetch active cells from Supabase automatically whenever Personal Cabinet opens
+  useEffect(() => {
+    if (!loginModalOpen || !telegramUser) return;
+    let active = true;
+    setRefreshingCabinet(true);
+    (async () => {
+      try {
+        const [cellsRes, userRes] = await Promise.all([
+          fetchActiveCells(),
+          syncUserLogin(telegramUser),
+        ]);
+        if (!active) return;
+        if (cellsRes.error) {
+          setDbStatus({
+            ok: false,
+            message: `DB Error: ${extractSupabaseErrorMessage(cellsRes.error)}`,
+          });
+        } else {
+          setDbStatus({ ok: true, message: 'DB: Supabase OK' });
+          const hasFounderInDb = cellsRes.profiles.some(
+            (p) => p.isFounder || p.cellIds.includes(0)
+          );
+          const founderSeed = initialProfiles.find((p) => p.isFounder);
+          const merged =
+            !hasFounderInDb && founderSeed
+              ? [founderSeed, ...cellsRes.profiles]
+              : cellsRes.profiles;
+          setProfiles(merged);
+        }
+        if (userRes.freeTrialUsed === true) {
+          setUsedTrialTelegramIds((prev) =>
+            prev.includes(telegramUser.id) ? prev : [...prev, telegramUser.id]
+          );
+        } else if (userRes.freeTrialUsed === false) {
+          setUsedTrialTelegramIds((prev) => prev.filter((id) => id !== telegramUser.id));
+        }
+      } finally {
+        if (active) setRefreshingCabinet(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [loginModalOpen, telegramUser, initialProfiles]);
+
   useEffect(() => {
     try {
       localStorage.setItem(LANGUAGE_STORAGE_KEY, lang);
@@ -449,12 +502,6 @@ export default function App() {
   const showToast = useCallback((msg: string) => {
     setToast(msg);
   }, []);
-
-  useEffect(() => {
-    if (!toast) return;
-    const t = setTimeout(() => setToast(null), 3200);
-    return () => clearTimeout(t);
-  }, [toast]);
 
   useEffect(() => {
     if (searchOpen) {
@@ -708,8 +755,9 @@ export default function App() {
     }
 
     const nextDaysLeft = target.daysLeft + daysToAdd;
+    const nextExpiresAt = computeExpiresAt(nextDaysLeft);
     const res = await updateCellsByIds(target.cellIds, {
-      expires_at: computeExpiresAt(nextDaysLeft),
+      expires_at: nextExpiresAt,
     });
     if (!res.ok) {
       const errMsg = res.error || 'Не удалось продлить срок в Supabase';
@@ -720,7 +768,11 @@ export default function App() {
     setDbStatus({ ok: true, message: 'DB: Supabase OK' });
 
     setProfiles((prev) =>
-      prev.map((p) => (p.id === target.id ? { ...p, daysLeft: nextDaysLeft } : p))
+      prev.map((p) =>
+        p.id === target.id
+          ? { ...p, daysLeft: nextDaysLeft, expiresAt: nextExpiresAt }
+          : p
+      )
     );
     setExtendDaysInput(String(daysToAdd));
     showToast(t.toasts.cellExtended(parsedId, daysToAdd, nextDaysLeft));
@@ -878,15 +930,15 @@ export default function App() {
     [profiles, selectedCellId, showToast, t.toasts.moderationRejected]
   );
 
-  const currentUserId = telegramUser ? `tg_${telegramUser.id}` : null;
+  const currentUserId = telegramUser ? String(telegramUser.id) : null;
   const hasUsedFreeTrial = Boolean(
     telegramUser && usedTrialTelegramIds.includes(telegramUser.id)
   );
 
   const myProfiles = useMemo(() => {
-    if (!currentUserId) return [];
-    return profiles.filter((p) => p.ownerId === currentUserId);
-  }, [profiles, currentUserId]);
+    if (!telegramUser) return [];
+    return profiles.filter((p) => isSameOwner(p.ownerId, telegramUser.id));
+  }, [profiles, telegramUser]);
 
   const myPrimaryCellId =
     myProfiles.length > 0 && myProfiles[0].cellIds.length > 0
@@ -894,15 +946,16 @@ export default function App() {
       : null;
 
   const myStats = useMemo(() => {
-    if (!currentUserId) return { cells: 0, maxDays: 0 };
+    if (!telegramUser) return { cells: 0, maxDays: 0 };
     let cells = 0;
     let maxDays = 0;
     for (const p of myProfiles) {
       cells += p.cellIds.length;
-      if (p.daysLeft > maxDays) maxDays = p.daysLeft;
+      const activeDays = p.expiresAt ? computeDaysLeft(p.expiresAt) : p.daysLeft;
+      if (activeDays > maxDays) maxDays = activeDays;
     }
     return { cells, maxDays };
-  }, [myProfiles, currentUserId]);
+  }, [myProfiles, telegramUser]);
 
   const searchResults = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -928,6 +981,33 @@ export default function App() {
     setSelectedCellId(cellId);
     setSheetOpen(true);
     setFocusTarget({ cellId, nonce: Date.now() });
+  }, []);
+
+  const findOwnedCellOnMap = useCallback((cellId: number) => {
+    setSearchOpen(false);
+    setSearchQuery('');
+    setCategoryDropdownOpen(false);
+    setLoginModalOpen(false);
+    setHelpOpen(false);
+    setMultiSelectMode(false);
+    setMultiSelectedIds([]);
+    setSheetOpen(false);
+    setSelectedCellId(cellId);
+    setFocusTarget({ cellId, nonce: Date.now() });
+  }, []);
+
+  const handleStartRenewalFromCabinet = useCallback((targetProfile: ChannelProfile) => {
+    const primaryCell = targetProfile.cellIds[0] ?? null;
+    if (primaryCell === null) return;
+    setSearchOpen(false);
+    setCategoryDropdownOpen(false);
+    setLoginModalOpen(false);
+    setHelpOpen(false);
+    setMultiSelectMode(false);
+    setMultiSelectedIds([]);
+    setSelectedCellId(primaryCell);
+    setSheetOpen(true);
+    setRenewalRequest({ profile: targetProfile, nonce: Date.now() });
   }, []);
 
   const { cellToProfile, clusters } = useMemo(
@@ -972,7 +1052,9 @@ export default function App() {
       }
 
       if (occupant) {
-        const isOwnedByMe = Boolean(currentUserId && occupant.ownerId === currentUserId);
+        const isOwnedByMe = Boolean(
+          telegramUser && isSameOwner(occupant.ownerId, telegramUser.id)
+        );
         const hasLink = Boolean(
           occupant.telegramUrl &&
           occupant.telegramUrl.trim() &&
@@ -994,7 +1076,7 @@ export default function App() {
       setSelectedCellId(cellId);
       setSheetOpen(true);
     },
-    [adminDeleteMode, cellToProfile, currentUserId, multiSelectMode, showToast, t.toasts]
+    [adminDeleteMode, cellToProfile, multiSelectMode, showToast, t.toasts, telegramUser]
   );
 
   const handleClaim = useCallback(
@@ -1023,6 +1105,7 @@ export default function App() {
         }
       }
 
+      const daysLeft = isTrial ? CITY_CONFIG.TRIAL_DAYS : CITY_CONFIG.PAID_DAYS;
       const newProfile: ChannelProfile = {
         id: payload.profileId || `user_${Date.now()}`,
         ownerId: currentUserId || `guest_${Date.now()}`,
@@ -1033,7 +1116,8 @@ export default function App() {
         description: payload.description,
         avatarUrl: payload.photoUrl || '',
         clusterPhotoUrl: payload.cellIds.length > 1 ? payload.photoUrl : undefined,
-        daysLeft: isTrial ? CITY_CONFIG.TRIAL_DAYS : CITY_CONFIG.PAID_DAYS,
+        daysLeft,
+        expiresAt: computeExpiresAt(daysLeft),
         bonusDaysApplied: 0,
         likes: 1,
         likedByMe: true,
@@ -1216,7 +1300,7 @@ export default function App() {
       return;
     }
 
-    const ownProfiles = profiles.filter((p) => p.ownerId === currentUserId);
+    const ownProfiles = profiles.filter((p) => isSameOwner(p.ownerId, telegramUser?.id ?? currentUserId));
     if (ownProfiles.length === 0) {
       showToast(t.toasts.claimFirstReferral);
       return;
@@ -1234,9 +1318,11 @@ export default function App() {
         CITY_CONFIG.REFERRAL_BONUS_DAYS,
         CITY_CONFIG.MAX_REFERRAL_BONUS_DAYS - currentBonus
       );
+      const nextDays = p.daysLeft + delta;
       updatedById.set(p.id, {
         ...p,
-        daysLeft: p.daysLeft + delta,
+        daysLeft: nextDays,
+        expiresAt: computeExpiresAt(nextDays),
         bonusDaysApplied: currentBonus + delta,
       });
     }
@@ -1244,7 +1330,7 @@ export default function App() {
     if (updatedById.size > 0) {
       for (const updated of updatedById.values()) {
         const res = await updateCellsByIds(updated.cellIds, {
-          expires_at: computeExpiresAt(updated.daysLeft),
+          expires_at: updated.expiresAt || computeExpiresAt(updated.daysLeft),
           bonus_days_applied: updated.bonusDaysApplied ?? 0,
         });
         if (!res.ok) {
@@ -1257,7 +1343,7 @@ export default function App() {
     } else if (capped) {
       showToast(t.toasts.referralLimitReached(CITY_CONFIG.MAX_REFERRAL_BONUS_DAYS));
     }
-  }, [currentUserId, profiles, showToast, t.toasts]);
+  }, [currentUserId, profiles, showToast, t.toasts, telegramUser]);
 
   const handleTestLogin = useCallback(() => {
     const user: TelegramUser = {
@@ -2285,17 +2371,6 @@ export default function App() {
             );
           })()}
 
-        {/* Toast Notification */}
-        {toast && (
-          <div
-            className={`absolute ${
-              adminDeleteMode ? 'top-24 sm:top-20' : 'top-3'
-            } left-1/2 -translate-x-1/2 z-40 max-w-[92%] px-4 py-2.5 rounded-2xl bg-[#1A202E]/95 border border-amber-400/30 text-xs font-medium text-slate-100 shadow-2xl backdrop-blur-md text-center`}
-          >
-            {toast}
-          </div>
-        )}
-
         {/* Bottom Thumb-Zone Controls */}
         <div className="absolute bottom-4 left-3.5 right-3.5 z-30 flex items-end justify-end pointer-events-none gap-2">
           <div className="pointer-events-auto flex items-center gap-2">
@@ -2363,7 +2438,7 @@ export default function App() {
           <section
             role="dialog"
             aria-modal="true"
-            className="relative w-full sm:max-w-sm max-h-[90dvh] overflow-y-auto bg-[#131824] border-t sm:border border-white/10 rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 space-y-5 shadow-2xl"
+            className="relative w-full sm:max-w-md max-h-[90dvh] overflow-y-auto bg-[#131824] border-t sm:border border-white/10 rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 space-y-5 shadow-2xl"
           >
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-base font-bold text-white">
@@ -2413,27 +2488,124 @@ export default function App() {
                   </div>
                 </div>
 
-                {myProfiles.length > 0 && (
-                  <div className="space-y-1.5">
-                    {myProfiles.map((p) => {
-                      const targetCell = p.cellIds[0] ?? 0;
-                      return (
-                        <button
-                          key={p.id}
-                          type="button"
-                          onClick={() => jumpToCell(targetCell)}
-                          className="w-full min-h-[44px] px-3.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs flex items-center justify-between gap-2 active:scale-[0.98] transition-transform"
-                        >
-                          <span className="flex items-center gap-2 min-w-0">
-                            <MapPin className="w-4 h-4 shrink-0" />
-                            <span className="truncate">{t.loginModal.myCellPrefix(p.name)}</span>
-                          </span>
-                          <span className="font-mono-num text-[11px] shrink-0">#{targetCell}</span>
-                        </button>
-                      );
-                    })}
+                {/* Мои соты (Owned Cells) */}
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-xs font-bold text-slate-200 uppercase tracking-wider">
+                      {t.loginModal.myCellsTitle}
+                      {myProfiles.length > 0 ? ` (${myProfiles.length})` : ''}
+                    </h3>
+                    {refreshingCabinet && (
+                      <span className="inline-flex items-center gap-1 text-[11px] text-amber-300">
+                        <RefreshCw className="w-3 h-3 animate-spin" />
+                        <span>{t.loginModal.syncingCells}</span>
+                      </span>
+                    )}
                   </div>
-                )}
+
+                  {myProfiles.length === 0 ? (
+                    <div className="p-3.5 rounded-2xl bg-[#090B10] border border-white/10 text-xs text-slate-400 text-center leading-relaxed">
+                      {t.loginModal.myCellsEmpty}
+                    </div>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {myProfiles.map((p) => {
+                        const targetCell = p.cellIds[0] ?? 0;
+                        const thumbUrl = (p.clusterPhotoUrl || p.avatarUrl || '').trim();
+                        const activeDays = p.expiresAt ? computeDaysLeft(p.expiresAt) : p.daysLeft;
+                        const isPending = p.moderationStatus === 'pending';
+                        const renewPrice =
+                          Math.max(1, p.cellIds.length) * CITY_CONFIG.RENEWAL_PRICE_RUB;
+                        const accent = CATEGORY_ACCENTS[p.category] || '#F5A623';
+
+                        return (
+                          <div
+                            key={p.id}
+                            className="p-3 rounded-2xl bg-[#090B10] border border-white/10 space-y-2.5"
+                          >
+                            <div className="flex items-start gap-3">
+                              {thumbUrl ? (
+                                <img
+                                  src={thumbUrl}
+                                  alt={p.name}
+                                  referrerPolicy="no-referrer"
+                                  className="w-12 h-12 rounded-xl object-cover border border-white/15 shrink-0"
+                                />
+                              ) : (
+                                <div
+                                  className="w-12 h-12 rounded-xl flex items-center justify-center text-sm font-bold text-slate-950 shrink-0"
+                                  style={{ backgroundColor: accent }}
+                                >
+                                  {p.name.slice(0, 2).toUpperCase()}
+                                </div>
+                              )}
+
+                              <div className="min-w-0 flex-1 space-y-1">
+                                <div className="flex items-center justify-between gap-1.5">
+                                  <span className="font-mono-num text-[11px] font-bold text-amber-300 truncate">
+                                    {p.cellIds.length > 1
+                                      ? `${t.sheet.clusterLabel(p.cellIds.length)} · #${targetCell}`
+                                      : t.sheet.cellLabel(targetCell)}
+                                  </span>
+                                  <span
+                                    className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border shrink-0 ${
+                                      isPending
+                                        ? 'bg-amber-500/15 border-amber-400/35 text-amber-300'
+                                        : 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
+                                    }`}
+                                  >
+                                    {isPending
+                                      ? t.loginModal.statusPending
+                                      : t.loginModal.statusApproved}
+                                  </span>
+                                </div>
+
+                                <p className="text-sm font-bold text-white truncate">{p.name}</p>
+
+                                <div className="flex items-center flex-wrap gap-1.5 text-[11px]">
+                                  <span
+                                    className="font-semibold inline-flex items-center gap-1"
+                                    style={{ color: accent }}
+                                  >
+                                    <span
+                                      className="w-1.5 h-1.5 rounded-full shrink-0"
+                                      style={{ backgroundColor: accent }}
+                                    />
+                                    <span>{t.categories[p.category]}</span>
+                                  </span>
+                                  <span className="text-slate-600">·</span>
+                                  <span className="font-mono-num text-emerald-300 font-semibold">
+                                    {t.loginModal.daysRemainingBadge(activeDays)}
+                                  </span>
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                              <button
+                                type="button"
+                                onClick={() => findOwnedCellOnMap(targetCell)}
+                                className="min-h-[38px] px-3 rounded-xl bg-white/[0.07] hover:bg-white/12 border border-white/10 text-slate-100 font-semibold text-xs flex items-center justify-center gap-1.5 active:scale-[0.98] transition-all"
+                              >
+                                <MapPin className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                                <span>{t.loginModal.findOnMap}</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleStartRenewalFromCabinet(p)}
+                                className="min-h-[38px] px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs flex items-center justify-center gap-1.5 active:scale-[0.98] transition-all"
+                              >
+                                <span className="truncate">
+                                  {t.loginModal.renewBtn(renewPrice)}
+                                </span>
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
 
                 <button
                   type="button"
@@ -2697,9 +2869,14 @@ export default function App() {
         currentUserId={currentUserId}
         hidePendingPhotos={hidePendingPhotosOnMap}
         lang={lang}
-        onClose={() => setSheetOpen(false)}
+        renewalRequest={renewalRequest}
+        onClose={() => {
+          setSheetOpen(false);
+          setRenewalRequest(null);
+        }}
         onRequireLogin={() => {
           setSheetOpen(false);
+          setRenewalRequest(null);
           setLoginModalOpen(true);
         }}
         onClaim={handleClaim}
@@ -2709,6 +2886,27 @@ export default function App() {
         onToast={showToast}
         onRefreshCells={handleRefreshCells}
       />
+
+      {/* Persistent Top-Layer Toast Notification (above all modals) */}
+      {toast && (
+        <div
+          role="alert"
+          aria-live="assertive"
+          className={`fixed ${
+            adminDeleteMode ? 'top-20 sm:top-16' : 'top-3.5'
+          } left-1/2 -translate-x-1/2 z-[9999] w-[min(92vw,440px)] flex items-center justify-between gap-3 pl-4 pr-2 py-2.5 rounded-2xl bg-[#1A202E]/98 border border-amber-400/45 text-xs sm:text-[13px] font-medium text-slate-100 shadow-2xl backdrop-blur-xl`}
+        >
+          <span className="leading-snug text-left flex-1 break-words">{toast}</span>
+          <button
+            type="button"
+            onClick={() => setToast(null)}
+            aria-label={lang === 'ru' ? 'Закрыть уведомление' : 'Close notification'}
+            className="w-8 h-8 rounded-xl bg-white/[0.08] hover:bg-white/15 active:scale-95 text-slate-300 hover:text-white flex items-center justify-center shrink-0 transition-colors"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
     </div>
   );
 }

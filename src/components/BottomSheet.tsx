@@ -30,6 +30,7 @@ import {
   checkOrderStatus,
   computeExpiresAt,
   fetchActiveCells,
+  isSameOwner,
   normalizeTelegramUrl,
   supabase,
   uploadCellImage,
@@ -61,6 +62,8 @@ interface PendingOrder {
   totalRub: number;
   payload: ClaimPayload;
   confirmedByBot: boolean;
+  isRenewal?: boolean;
+  initialDaysLeft?: number;
 }
 
 interface BottomSheetProps {
@@ -75,6 +78,7 @@ interface BottomSheetProps {
   currentUserId: string | null;
   hidePendingPhotos?: boolean;
   lang?: Language;
+  renewalRequest?: { profile: ChannelProfile; nonce: number } | null;
   onClose: () => void;
   onRequireLogin: () => void;
   onClaim: (payload: ClaimPayload) => void;
@@ -132,6 +136,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
   currentUserId,
   hidePendingPhotos = true,
   lang = 'ru',
+  renewalRequest = null,
   onClose,
   onRequireLogin,
   onClaim,
@@ -166,6 +171,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const ownerFileInputRef = useRef<HTMLInputElement | null>(null);
   const editFileInputRef = useRef<HTMLInputElement | null>(null);
+  const handledRenewalNonceRef = useRef<number | null>(null);
 
   useEffect(() => {
     setValidationError(null);
@@ -175,6 +181,115 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
       setIsEditing(false);
     }
   }, [isOpen, selectedCellId]);
+
+  const startRenewalOrder = async (targetProfile: ChannelProfile) => {
+    if (submittingOrder) return;
+    if (!telegramUser) {
+      setValidationError(t.sheet.loginRequiredForPaid);
+      onRequireLogin();
+      onToast(t.sheet.loginRequiredForPaid);
+      return;
+    }
+
+    const orderId = generateOrderId();
+    const totalRub = Math.max(1, targetProfile.cellIds.length) * CITY_CONFIG.RENEWAL_PRICE_RUB;
+    const orderPayload: ClaimPayload & {
+      telegramUserId: string;
+      action: 'renew';
+      extendDays: number;
+    } = {
+      cellIds: targetProfile.cellIds,
+      name: targetProfile.name,
+      handle: targetProfile.handle,
+      category: targetProfile.category,
+      description: targetProfile.description,
+      mode: 'paid',
+      photoUrl: targetProfile.clusterPhotoUrl || targetProfile.avatarUrl || undefined,
+      orderId,
+      telegramUserId: telegramUser.id,
+      action: 'renew',
+      extendDays: 30,
+    };
+
+    try {
+      localStorage.setItem(
+        'sota_pending_order',
+        JSON.stringify({
+          order_id: orderId,
+          user_id: telegramUser.id,
+          cell_ids: targetProfile.cellIds,
+          amount_rub: totalRub,
+          payload: orderPayload,
+          status: 'pending',
+          created_at: new Date().toISOString(),
+        })
+      );
+    } catch {
+      // Ignore storage quota errors
+    }
+
+    setSubmittingOrder(true);
+    setValidationError(null);
+    try {
+      const { error: userUpsertError } = await supabase
+        .from('users')
+        .upsert(
+          {
+            telegram_id: telegramUser.id,
+            username: telegramUser.username || '',
+            first_name: telegramUser.firstName || 'Резидент',
+            avatar_url: telegramUser.avatarUrl || '',
+          },
+          { onConflict: 'telegram_id' }
+        );
+
+      if (userUpsertError) {
+        const msg = `Ошибка профиля (${userUpsertError.code || 'users'}): ${userUpsertError.message}`;
+        setValidationError(msg);
+        onToast(msg);
+        return;
+      }
+
+      const { error: orderInsertError } = await supabase.from('orders').insert({
+        order_id: orderId,
+        user_id: telegramUser.id,
+        cell_ids: targetProfile.cellIds,
+        amount_rub: totalRub,
+        payload: orderPayload,
+        status: 'pending',
+      });
+
+      if (orderInsertError) {
+        const msg = `Ошибка заказа (${orderInsertError.code || 'orders'}): ${orderInsertError.message}`;
+        setValidationError(msg);
+        onToast(msg);
+        return;
+      }
+
+      setPendingOrder({
+        orderId,
+        totalRub,
+        payload: orderPayload,
+        confirmedByBot: false,
+        isRenewal: true,
+        initialDaysLeft: targetProfile.daysLeft,
+      });
+    } catch (err: any) {
+      const msg = err?.message || 'Неизвестная ошибка при создании заказа на продление';
+      setValidationError(msg);
+      onToast(msg);
+    } finally {
+      setSubmittingOrder(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!isOpen || !renewalRequest) return;
+    if (handledRenewalNonceRef.current === renewalRequest.nonce) return;
+    handledRenewalNonceRef.current = renewalRequest.nonce;
+    void startRenewalOrder(renewalRequest.profile);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, renewalRequest]);
 
   if (!isOpen) return null;
 
@@ -192,7 +307,9 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
     selectedCellId < freeUnlockEnd;
   const isFoggedFree =
     !profile && selectedCellId !== null && selectedCellId >= freeUnlockEnd;
-  const isOwnedByMe = Boolean(currentUserId && profile?.ownerId === currentUserId);
+  const isOwnedByMe = Boolean(
+    profile && isSameOwner(profile.ownerId, telegramUser?.id ?? currentUserId)
+  );
   const totalMultiPrice = multiSelectedIds.length * CITY_CONFIG.FIRST_MONTH_PRICE_RUB;
 
   const handleCopyReferral = async () => {
@@ -242,13 +359,25 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
         refreshedProfiles.some(
           (p) =>
             p.cellIds.includes(id) &&
-            (p.ownerId === telegramUser?.id ||
-              p.handle.toLowerCase() === order.payload.handle.toLowerCase() ||
+            (isSameOwner(p.ownerId, telegramUser?.id) ||
+              (order.payload.handle &&
+                p.handle.toLowerCase() === order.payload.handle.toLowerCase()) ||
               p.name === order.payload.name)
         )
       );
+      const renewalExtended =
+        order.isRenewal &&
+        refreshedProfiles.some(
+          (p) =>
+            order.payload.cellIds.some((id) => p.cellIds.includes(id)) &&
+            p.daysLeft > (order.initialDaysLeft ?? 0)
+        );
 
-      if (isPaidInDb || cellOccupied) {
+      const isConfirmed = order.isRenewal
+        ? isPaidInDb || Boolean(renewalExtended)
+        : isPaidInDb || cellOccupied;
+
+      if (isConfirmed) {
         try {
           localStorage.removeItem('sota_pending_order');
         } catch {
@@ -445,7 +574,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
 
         // 2. Insert cell(s) into `cells` with moderation_status: 'pending'
         const profileId = `user_${Date.now()}`;
-        const ownerId = currentUserId || `tg_${telegramUser.id}`;
+        const ownerId = String(telegramUser.id);
         const expiresAt = computeExpiresAt(CITY_CONFIG.TRIAL_DAYS);
         const { handle: normalizedHandle, url: normalizedUrl } = normalizeTelegramUrl(payload.handle);
         const cellRows = targetIds.map((cellId) => ({
@@ -760,9 +889,11 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
         </div>
 
         <div>
-          <h2 className="text-lg font-bold text-slate-50">{t.sheet.paymentTitle}</h2>
+          <h2 className="text-lg font-bold text-slate-50">
+            {order.isRenewal ? t.sheet.renewalPaymentTitle : t.sheet.paymentTitle}
+          </h2>
           <p className="text-xs text-slate-400 mt-1 leading-relaxed">
-            {t.sheet.paymentSubtitle}
+            {order.isRenewal ? t.sheet.renewalPaymentSubtitle : t.sheet.paymentSubtitle}
           </p>
         </div>
 
@@ -1217,6 +1348,26 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
                       <span className="truncate">{t.sheet.editBtn}</span>
                     </button>
                   </div>
+
+                  <button
+                    type="button"
+                    disabled={submittingOrder}
+                    onClick={() => void startRenewalOrder(profile)}
+                    className="w-full min-h-[44px] px-3 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-amber-300 text-xs font-bold flex items-center justify-center gap-2 transition-colors disabled:opacity-60"
+                  >
+                    {submittingOrder ? (
+                      <>
+                        <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" />
+                        <span>{t.sheet.creatingInvoice}</span>
+                      </>
+                    ) : (
+                      <span>
+                        {t.loginModal.renewBtn(
+                          Math.max(1, profile.cellIds.length) * CITY_CONFIG.RENEWAL_PRICE_RUB
+                        )}
+                      </span>
+                    )}
+                  </button>
                 </div>
               )}
 

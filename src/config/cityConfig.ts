@@ -61,6 +61,7 @@ export interface ChannelProfile {
   avatarUrl: string;
   clusterPhotoUrl?: string;
   daysLeft: number;
+  expiresAt?: string;
   bonusDaysApplied?: number;
   likes: number;
   likedByMe?: boolean;
