@@ -600,7 +600,8 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
   );
 
   const renderPaymentStep = (order: PendingOrder) => {
-    const tributePayUrl = 'https://' + 'web.tribute.tg/d/WIq';
+    const tributePayUrl = 'https://' + 't.me/tribute/app?startapp=dWIq';
+    const hintParts = t.sheet.tributeHintParts(order.totalRub);
     return (
       <div className="space-y-4">
         <div className="flex items-center gap-2">
@@ -623,14 +624,12 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
 
         {/* Order Summary */}
         <div className="p-4 rounded-2xl bg-[#090B10] border border-white/10 space-y-2.5 text-xs">
-          <div className="flex items-center justify-between text-slate-400">
-            <span>{t.sheet.orderNumber}</span>
-            <span className="font-mono-num font-semibold text-slate-200">#{order.orderId}</span>
-          </div>
           <div className="flex items-center justify-between text-slate-400 gap-3">
             <span className="shrink-0">{t.sheet.channelLabel}</span>
             <span className="font-semibold text-slate-100 truncate">
-              {order.payload.name} ({order.payload.handle})
+              {order.payload.handle
+                ? `${order.payload.name} (${order.payload.handle})`
+                : order.payload.name}
             </span>
           </div>
           <div className="flex items-center justify-between text-slate-400 gap-3">
@@ -678,21 +677,26 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
         )}
 
         <div className="space-y-3 pt-1">
-          {/* Primary Button: Open Tribute */}
+          {/* Primary Telegram-Blue Button: Open Tribute Mini App */}
           <a
             href={tributePayUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="w-full min-h-[48px] rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm flex items-center justify-center gap-2 active:scale-[0.98] transition-transform shadow-lg"
+            className="w-full min-h-[48px] rounded-xl bg-[#2AABEE] hover:bg-[#229ED9] text-white font-bold text-sm flex items-center justify-center gap-2 active:scale-[0.98] transition-transform shadow-lg"
           >
+            <Send className="w-4 h-4 shrink-0" />
             <span>{t.sheet.payInTributeBtn}</span>
-            <ExternalLink className="w-4 h-4 shrink-0" />
           </a>
 
-          {/* Helper Hint */}
-          <div className="p-3.5 rounded-xl bg-white/[0.04] border border-white/10 text-xs text-slate-300 leading-relaxed flex items-start gap-2.5">
-            <span className="text-amber-400 shrink-0 text-base leading-none mt-0.5">💡</span>
-            <span>{t.sheet.tributeHint(order.totalRub)}</span>
+          {/* Clear Instruction */}
+          <div className="p-3.5 rounded-xl bg-white/[0.04] border border-white/10 text-xs text-slate-300 leading-relaxed">
+            {hintParts.pre}
+            <strong className="text-white font-semibold">{hintParts.otherAmount}</strong>
+            {hintParts.mid1}
+            <strong className="text-amber-300 font-bold">{hintParts.exactAmount}</strong>
+            {hintParts.mid2}
+            <strong className="text-white font-semibold">{hintParts.oneTime}</strong>
+            {hintParts.post}
           </div>
 
           {/* Secondary Button: Check Status */}

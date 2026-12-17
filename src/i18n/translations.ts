@@ -174,7 +174,15 @@ export interface Translations {
     copyAmountBtn: string;
     copiedAmount: string;
     exactAmountLabel: string;
-    tributeHint: (amount: number) => string;
+    tributeHintParts: (amount: number) => {
+      pre: string;
+      otherAmount: string;
+      mid1: string;
+      exactAmount: string;
+      mid2: string;
+      oneTime: string;
+      post: string;
+    };
     checkStatusBtn: string;
     checkingStatus: string;
     paymentPendingHint: string;
@@ -337,18 +345,18 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       close: 'Закрыть',
       coreTitle: 'Центральный пояс (126 мест)',
       coreDesc:
-        ' — престижный квартал вокруг Главной соты, только платное размещение от 99 ₽/мес.',
+        ' — престижный квартал вокруг Главной соты, только платное размещение от 100 ₽/мес.',
       openTitle: 'Открытые соты (0 ₽ на 10 дн.)',
       openDesc:
         ' — свободные места, которые открываются по 1 за каждого нового подписчика (доступно 1 раз на аккаунт Telegram).',
-      fogTitle: 'В тумане (выкуп 99 ₽)',
+      fogTitle: 'В тумане (выкуп 100 ₽)',
       fogDesc:
         ' — откроются бесплатно с ростом канала, но доступны для платного размещения уже сейчас.',
       termsTitle: 'Условия размещения и бонусы',
       termsLine1Pre: 'Первый месяц — ',
-      termsLine1Price: '99 ₽',
+      termsLine1Price: '100 ₽',
       termsLine1Mid:
-        ' за соту (или 99 ₽/сота для бесшовных фото-кластеров). Продление со 2-го месяца — ',
+        ' за соту (или 100 ₽/сота для бесшовных фото-кластеров). Продление со 2-го месяца — ',
       termsLine1Renew: '150 ₽/мес',
       termsLine2Pre: 'За каждого приглашённого друга начисляется ',
       termsLine2Bonus: '+10 дней',
@@ -365,7 +373,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       offer1:
         '1. Предмет договора: оказание информационных услуг по техническому размещению и отображению информационной карточки (цифровой визитки) Заказчика в интерактивном онлайн-каталоге «Сота Сити» (https://sota-city-fin.pages.dev) сроком на 30 календарных дней.',
       offer2:
-        '2. Стоимость и порядок оплаты: первичное размещение 1 ячейки на 30 дней — 99 ₽; продление размещения на 30 дней — 150 ₽; ознакомительный период — 0 ₽ на 10 дней (предоставляется однократно на аккаунт). Оплата производится безналичным способом через платёжный сервис Tribute (https://web.tribute.tg).',
+        '2. Стоимость и порядок оплаты: первичное размещение 1 ячейки на 30 дней — 100 ₽; продление размещения на 30 дней — 150 ₽; ознакомительный период — 0 ₽ на 10 дней (предоставляется однократно на аккаунт). Оплата производится безналичным способом через платёжный сервис Tribute (https://web.tribute.tg).',
       offer3:
         '3. Порядок оказания услуг и возврат: услуга активируется автоматически после поступления оплаты и считается оказанной в полном объёме с момента публикации карточки на карте. Возврат денежных средств осуществляется по обращению в службу поддержки в случае технической неисправности сервиса по вине Исполнителя, препятствующей отображению карточки.',
       offer4:
@@ -461,12 +469,19 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       totalFor30Days: 'Итого за 30 дней',
       payInBotBtn: 'Оплатить в Telegram-боте →',
       payTributeBtn: (totalRub) => `Оплатить ${totalRub} ₽ через Tribute →`,
-      payInTributeBtn: 'Перейти к оплате в Tribute →',
+      payInTributeBtn: 'Открыть оплату в Telegram (Tribute) →',
       copyAmountBtn: 'Скопировать сумму',
       copiedAmount: 'Скопировано!',
       exactAmountLabel: 'Точная сумма к оплате:',
-      tributeHint: (amount) =>
-        `Авторизуйтесь на странице Tribute под своим Telegram, укажите точную сумму ${amount} ₽ и оплатите картой или по СБП. Сразу после оплаты соты автоматически появятся на карте!`,
+      tributeHintParts: (amount) => ({
+        pre: 'В открывшемся окне Tribute нажмите ',
+        otherAmount: '«Другая сумма»',
+        mid1: ', введите ровно ',
+        exactAmount: `${amount} ₽`,
+        mid2: ' и выберите ',
+        oneTime: '«Один раз»',
+        post: '. Сразу после оплаты соты автоматически появятся на карте!',
+      }),
       checkStatusBtn: 'Я оплатил — проверить статус',
       checkingStatus: 'Проверяем оплату...',
       paymentPendingHint:
@@ -497,7 +512,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       proceedToPayment: (totalRub) => `Перейти к оплате (${totalRub} ₽)`,
       multiPriceHint: (firstRub, renewRub) =>
         `${firstRub} ₽ за соту в первый месяц · продление ${renewRub} ₽/мес за соту`,
-      coreVipBadge: 'Центральный квартал (126 мест) — только платное размещение от 99 ₽/мес.',
+      coreVipBadge: 'Центральный квартал (126 мест) — только платное размещение от 100 ₽/мес.',
       coreVipHeading: (id) => `Премиум-сота #${id}`,
       coreVipSubtitle:
         'Престижное место в центральном квартале. Доступно сразу для платного размещения на 30 дней.',
@@ -652,18 +667,18 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       close: 'Close',
       coreTitle: 'Central Belt (126 spots)',
       coreDesc:
-        ' — prestigious district around the Main Cell, paid placement only from 99 ₽/mo.',
+        ' — prestigious district around the Main Cell, paid placement only from 100 ₽/mo.',
       openTitle: 'Open Cells (0 ₽ for 10 days)',
       openDesc:
         ' — free spots unlocking 1 by 1 with each new subscriber (available once per Telegram account).',
-      fogTitle: 'In the Fog (unlock 99 ₽)',
+      fogTitle: 'In the Fog (unlock 100 ₽)',
       fogDesc:
         ' — will unlock for free as the channel grows, or can be claimed immediately via paid placement.',
       termsTitle: 'Placement Terms & Bonuses',
       termsLine1Pre: 'First month — ',
-      termsLine1Price: '99 ₽',
+      termsLine1Price: '100 ₽',
       termsLine1Mid:
-        ' per cell (or 99 ₽/cell for seamless photo clusters). Renewal from month 2 — ',
+        ' per cell (or 100 ₽/cell for seamless photo clusters). Renewal from month 2 — ',
       termsLine1Renew: '150 ₽/mo',
       termsLine2Pre: 'Each invited friend grants ',
       termsLine2Bonus: '+10 days',
@@ -681,7 +696,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       offer1:
         '1. Subject of Agreement: Provision of information services for technical placement and display of the Customer digital business card in the interactive online directory "Sota City" (https://sota-city-fin.pages.dev) for a term of 30 calendar days.',
       offer2:
-        '2. Price and Payment Order: Initial placement of 1 cell for 30 days — 99 ₽; renewal for 30 days — 150 ₽; trial period — 0 ₽ for 10 days (provided once per account). Payment is made via Tribute payment service (https://web.tribute.tg).',
+        '2. Price and Payment Order: Initial placement of 1 cell for 30 days — 100 ₽; renewal for 30 days — 150 ₽; trial period — 0 ₽ for 10 days (provided once per account). Payment is made via Tribute payment service (https://web.tribute.tg).',
       offer3:
         '3. Service Provision and Refund: Service activates automatically upon payment and is deemed fully rendered once published on the map. Refunds are issued upon request to support in case of technical failure caused by the Provider preventing card display.',
       offer4:
@@ -777,12 +792,19 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       totalFor30Days: 'Total for 30 days',
       payInBotBtn: 'Pay in Telegram bot →',
       payTributeBtn: (totalRub) => `Pay ${totalRub} ₽ via Tribute →`,
-      payInTributeBtn: 'Proceed to payment in Tribute →',
+      payInTributeBtn: 'Open payment in Telegram (Tribute) →',
       copyAmountBtn: 'Copy amount',
       copiedAmount: 'Copied!',
       exactAmountLabel: 'Exact amount to pay:',
-      tributeHint: (amount) =>
-        `Authorize on the Tribute page with your Telegram, enter the exact amount ${amount} ₽ and pay by card or SBP. Right after payment, your cells will automatically appear on the map!`,
+      tributeHintParts: (amount) => ({
+        pre: 'In the opened Tribute window, tap ',
+        otherAmount: '"Other amount"',
+        mid1: ', enter exactly ',
+        exactAmount: `${amount} ₽`,
+        mid2: ' and choose ',
+        oneTime: '"One time"',
+        post: '. Immediately after payment, your cells will automatically appear on the map!',
+      }),
       checkStatusBtn: 'I have paid — check status',
       checkingStatus: 'Checking payment...',
       paymentPendingHint:
@@ -813,7 +835,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       proceedToPayment: (totalRub) => `Proceed to payment (${totalRub} ₽)`,
       multiPriceHint: (firstRub, renewRub) =>
         `${firstRub} ₽ per cell first month · renewal ${renewRub} ₽/mo per cell`,
-      coreVipBadge: 'Central District (126 spots) — paid placement only from 99 ₽/mo.',
+      coreVipBadge: 'Central District (126 spots) — paid placement only from 100 ₽/mo.',
       coreVipHeading: (id) => `Premium Cell #${id}`,
       coreVipSubtitle:
         'Prestigious location in the central district. Available immediately for 30-day paid placement.',
