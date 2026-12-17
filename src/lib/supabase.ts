@@ -41,6 +41,7 @@ export interface CellRow {
 export interface OrderRecordInput {
   orderId: string;
   telegramId: string | null;
+  userId?: string | null;
   cellIds: number[];
   amountRub: number;
   channelName: string;
@@ -48,6 +49,7 @@ export interface OrderRecordInput {
   category: Category;
   description: string;
   photoUrl?: string;
+  payload?: any;
 }
 
 function isValidCategory(val: unknown): val is Category {
@@ -414,24 +416,56 @@ export async function markUserFreeTrialUsed(telegramId: string): Promise<boolean
 
 export async function createPendingOrder(order: OrderRecordInput): Promise<boolean> {
   try {
-    const { error } = await supabase.from('orders').upsert(
-      {
-        order_id: order.orderId,
-        telegram_id: order.telegramId,
-        cell_ids: order.cellIds,
-        amount_rub: order.amountRub,
-        channel_name: order.channelName,
-        handle: order.handle,
-        category: order.category,
-        description: order.description,
-        photo_url: order.photoUrl ?? null,
-        status: 'pending',
-      },
-      { onConflict: 'order_id' }
-    );
+    const payloadData = order.payload ?? {
+      name: order.channelName,
+      handle: order.handle,
+      category: order.category,
+      description: order.description,
+      photoUrl: order.photoUrl,
+      cellIds: order.cellIds,
+      amountRub: order.amountRub,
+    };
+
+    const row: Record<string, any> = {
+      order_id: order.orderId,
+      telegram_id: order.telegramId,
+      user_id: order.userId ?? order.telegramId,
+      cell_ids: order.cellIds,
+      amount_rub: order.amountRub,
+      channel_name: order.channelName,
+      handle: order.handle,
+      category: order.category,
+      description: order.description,
+      photo_url: order.photoUrl ?? null,
+      payload: payloadData,
+      status: 'pending',
+    };
+
+    const { error } = await supabase.from('orders').upsert(row, { onConflict: 'order_id' });
 
     if (error) {
       console.warn('[Supabase] createPendingOrder:', error.message);
+      // Fallback if user_id or payload columns are missing in custom schema
+      if (error.message.includes('column') || error.message.includes('schema') || (error as any).code === 'PGRST204') {
+        const fallbackRow = {
+          order_id: order.orderId,
+          telegram_id: order.telegramId,
+          cell_ids: order.cellIds,
+          amount_rub: order.amountRub,
+          channel_name: order.channelName,
+          handle: order.handle,
+          category: order.category,
+          description: order.description,
+          photo_url: order.photoUrl ?? null,
+          status: 'pending',
+        };
+        const fallbackRes = await supabase.from('orders').upsert(fallbackRow, { onConflict: 'order_id' });
+        if (fallbackRes.error) {
+          console.warn('[Supabase] createPendingOrder fallback:', fallbackRes.error.message);
+          return false;
+        }
+        return true;
+      }
       return false;
     }
     return true;

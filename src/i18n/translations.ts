@@ -169,7 +169,17 @@ export interface Translations {
     selectedCellsLabel: string;
     totalFor30Days: string;
     payInBotBtn: string;
-    payYooKassaBtn: string;
+    payTributeBtn: (totalRub: number) => string;
+    payInTributeBtn: string;
+    copyAmountBtn: string;
+    copiedAmount: string;
+    exactAmountLabel: string;
+    tributeHint: (amount: number) => string;
+    checkStatusBtn: string;
+    checkingStatus: string;
+    paymentPendingHint: string;
+    loginRequiredForPaid: string;
+    loginBtn: string;
     creatingInvoice: string;
     checkPaymentBtn: string;
     founderBadge: string;
@@ -355,7 +365,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       offer1:
         '1. Предмет договора: оказание информационных услуг по техническому размещению и отображению информационной карточки (цифровой визитки) Заказчика в интерактивном онлайн-каталоге «Сота Сити» (https://sota-city-fin.pages.dev) сроком на 30 календарных дней.',
       offer2:
-        '2. Стоимость и порядок оплаты: первичное размещение 1 ячейки на 30 дней — 99 ₽; продление размещения на 30 дней — 150 ₽; ознакомительный период — 0 ₽ на 10 дней (предоставляется однократно на аккаунт). Оплата производится безналичным способом через платёжный сервис ЮKassa.',
+        '2. Стоимость и порядок оплаты: первичное размещение 1 ячейки на 30 дней — 99 ₽; продление размещения на 30 дней — 150 ₽; ознакомительный период — 0 ₽ на 10 дней (предоставляется однократно на аккаунт). Оплата производится безналичным способом через платёжный сервис Tribute (https://web.tribute.tg).',
       offer3:
         '3. Порядок оказания услуг и возврат: услуга активируется автоматически после поступления оплаты и считается оказанной в полном объёме с момента публикации карточки на карте. Возврат денежных средств осуществляется по обращению в службу поддержки в случае технической неисправности сервиса по вине Исполнителя, препятствующей отображению карточки.',
       offer4:
@@ -365,7 +375,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       privacy1:
         '1. Общие положения: Настоящая Политика обработки персональных данных составлена в соответствии с требованиями Федерального закона от 27.07.2006 № 152-ФЗ «О персональных данных» и определяет порядок обработки персональных данных Оператором (самозанятый Болотов Андрей Валерьевич, ИНН 223203306855, email: bolotov.andrei@mail.ru) в онлайн-каталоге «Сота Сити» (https://sota-city-fin.pages.dev).',
       privacy2:
-        '2. Состав собираемых данных: Сервис обрабатывает исключительно общедоступные идентификационные данные профиля Telegram пользователя (ID, username, имя профиля), а также материалы информационной карточки, добровольно предоставляемые пользователем (название, категория, описание, аватар/обложка, ссылка на канал). Сервис не собирает и не хранит платёжные реквизиты или банковские карты (оплата производится напрямую через платёжный сервис ЮKassa).',
+        '2. Состав собираемых данных: Сервис обрабатывает исключительно общедоступные идентификационные данные профиля Telegram пользователя (ID, username, имя профиля), а также материалы информационной карточки, добровольно предоставляемые пользователем (название, категория, описание, аватар/обложка, ссылка на канал). Сервис не собирает и не хранит платёжные реквизиты или банковские карты (оплата производится напрямую через платёжный сервис Tribute, https://web.tribute.tg).',
       privacy3:
         '3. Цели обработки: Персональные данные используются исключительно для технического размещения и отображения информационной карточки (цифровой визитки) в каталоге, предотвращения повторного использования 10-дневного ознакомительного периода и оперативной связи с пользователем по вопросам модерации.',
       privacy4:
@@ -450,7 +460,20 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       selectedCellsLabel: 'Выбранные соты',
       totalFor30Days: 'Итого за 30 дней',
       payInBotBtn: 'Оплатить в Telegram-боте →',
-      payYooKassaBtn: 'Оплатить через ЮKassa (Карта / СБП) →',
+      payTributeBtn: (totalRub) => `Оплатить ${totalRub} ₽ через Tribute →`,
+      payInTributeBtn: 'Перейти к оплате в Tribute →',
+      copyAmountBtn: 'Скопировать сумму',
+      copiedAmount: 'Скопировано!',
+      exactAmountLabel: 'Точная сумма к оплате:',
+      tributeHint: (amount) =>
+        `Авторизуйтесь на странице Tribute под своим Telegram, укажите точную сумму ${amount} ₽ и оплатите картой или по СБП. Сразу после оплаты соты автоматически появятся на карте!`,
+      checkStatusBtn: 'Я оплатил — проверить статус',
+      checkingStatus: 'Проверяем оплату...',
+      paymentPendingHint:
+        'Платёж ещё обрабатывается Tribute. Подождите 10–30 секунд и нажмите снова или обновите страницу.',
+      loginRequiredForPaid:
+        'Войдите через Telegram перед оплатой, чтобы соты автоматически закрепились за вашим аккаунтом',
+      loginBtn: 'Войти',
       creatingInvoice: 'Создаём счёт...',
       checkPaymentBtn: 'Я уже оплатил (Проверить статус)',
       founderBadge: 'Ячейка основателя #0',
@@ -658,7 +681,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       offer1:
         '1. Subject of Agreement: Provision of information services for technical placement and display of the Customer digital business card in the interactive online directory "Sota City" (https://sota-city-fin.pages.dev) for a term of 30 calendar days.',
       offer2:
-        '2. Price and Payment Order: Initial placement of 1 cell for 30 days — 99 ₽; renewal for 30 days — 150 ₽; trial period — 0 ₽ for 10 days (provided once per account). Payment is made via YooKassa payment service.',
+        '2. Price and Payment Order: Initial placement of 1 cell for 30 days — 99 ₽; renewal for 30 days — 150 ₽; trial period — 0 ₽ for 10 days (provided once per account). Payment is made via Tribute payment service (https://web.tribute.tg).',
       offer3:
         '3. Service Provision and Refund: Service activates automatically upon payment and is deemed fully rendered once published on the map. Refunds are issued upon request to support in case of technical failure caused by the Provider preventing card display.',
       offer4:
@@ -668,7 +691,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       privacy1:
         '1. General Provisions: This Personal Data Processing Policy complies with Federal Law No. 152-FZ and governs data processing by Operator Andrei Valerievich Bolotov (Tax ID/INN: 223203306855, email: bolotov.andrei@mail.ru) for the "Sota City" directory (https://sota-city-fin.pages.dev).',
       privacy2:
-        '2. Collected Data: The service processes only public Telegram profile identifiers (ID, username, first name) and user-submitted card information (name, category, description, photo/cover, link). The service does not store payment card or banking details (payments are processed directly by YooKassa).',
+        '2. Collected Data: The service processes only public Telegram profile identifiers (ID, username, first name) and user-submitted card information (name, category, description, photo/cover, link). The service does not store payment card or banking details (payments are processed directly by Tribute, https://web.tribute.tg).',
       privacy3:
         '3. Purpose of Processing: Data is used solely for technical display of directory business cards, preventing duplicate 10-day trial claims, and contacting users regarding moderation.',
       privacy4:
@@ -753,7 +776,20 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       selectedCellsLabel: 'Selected cells',
       totalFor30Days: 'Total for 30 days',
       payInBotBtn: 'Pay in Telegram bot →',
-      payYooKassaBtn: 'Pay via YooKassa (Card / SBP) →',
+      payTributeBtn: (totalRub) => `Pay ${totalRub} ₽ via Tribute →`,
+      payInTributeBtn: 'Proceed to payment in Tribute →',
+      copyAmountBtn: 'Copy amount',
+      copiedAmount: 'Copied!',
+      exactAmountLabel: 'Exact amount to pay:',
+      tributeHint: (amount) =>
+        `Authorize on the Tribute page with your Telegram, enter the exact amount ${amount} ₽ and pay by card or SBP. Right after payment, your cells will automatically appear on the map!`,
+      checkStatusBtn: 'I have paid — check status',
+      checkingStatus: 'Checking payment...',
+      paymentPendingHint:
+        'Payment is still being processed by Tribute. Wait 10–30 seconds and click again or refresh the page.',
+      loginRequiredForPaid:
+        'Log in via Telegram before payment so cells are linked to your account',
+      loginBtn: 'Log in',
       creatingInvoice: 'Creating invoice...',
       checkPaymentBtn: 'I have paid (Check status)',
       founderBadge: 'Founder Cell #0',

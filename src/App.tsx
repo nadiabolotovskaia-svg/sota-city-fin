@@ -1007,6 +1007,21 @@ export default function App() {
     [currentUserId, showToast, t.toasts, telegramUser, unlockedCount, usedTrialTelegramIds]
   );
 
+  const handleRefreshCells = useCallback(async () => {
+    const cellsRes = await fetchActiveCells();
+    if (!cellsRes.error && cellsRes.profiles.length > 0) {
+      const hasFounderInDb = cellsRes.profiles.some((p) => p.isFounder || p.cellIds.includes(0));
+      const founderSeed = initialProfiles.find((p) => p.isFounder);
+      const merged =
+        !hasFounderInDb && founderSeed
+          ? [founderSeed, ...cellsRes.profiles]
+          : cellsRes.profiles;
+      setProfiles(merged);
+      return merged;
+    }
+    return profiles;
+  }, [initialProfiles, profiles]);
+
   const handleToggleLike = useCallback(
     (profileId: string) => {
       const target = profiles.find((p) => p.id === profileId);
@@ -2552,6 +2567,7 @@ export default function App() {
         onUpdateProfilePhoto={handleUpdateProfilePhoto}
         onEditProfile={handleEditProfile}
         onToast={showToast}
+        onRefreshCells={handleRefreshCells}
       />
     </div>
   );

@@ -29,6 +29,8 @@ import { Language, TRANSLATIONS } from '../i18n/translations';
 import {
   checkOrderStatus,
   createPendingOrder,
+  fetchActiveCells,
+  syncUserLogin,
   uploadCellImage,
 } from '../lib/supabase';
 
@@ -77,6 +79,7 @@ interface BottomSheetProps {
   onUpdateProfilePhoto: (profileId: string, photoUrl: string) => void;
   onEditProfile: (profileId: string, payload: EditProfilePayload) => void;
   onToast: (message: string) => void;
+  onRefreshCells?: () => Promise<ChannelProfile[]>;
 }
 
 export function resizeImageFile(file: File, maxSize = 512): Promise<string> {
@@ -133,6 +136,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
   onUpdateProfilePhoto,
   onEditProfile,
   onToast,
+  onRefreshCells,
 }) => {
   const t = TRANSLATIONS[lang];
   const locale = lang === 'ru' ? 'ru-RU' : 'en-US';
@@ -142,6 +146,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
   const [description, setDescription] = useState('');
   const [uploadedPhoto, setUploadedPhoto] = useState<string | null>(null);
   const [copiedRef, setCopiedRef] = useState(false);
+  const [copiedAmount, setCopiedAmount] = useState(false);
   const [pendingOrder, setPendingOrder] = useState<PendingOrder | null>(null);
   const [checkingStatus, setCheckingStatus] = useState(false);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
@@ -201,6 +206,57 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
     setCopiedRef(true);
     onToast(t.toasts.referralCopied);
     setTimeout(() => setCopiedRef(false), 2000);
+  };
+
+  const handleCopyAmount = async (amount: number) => {
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard) {
+        await navigator.clipboard.writeText(String(amount));
+      }
+      setCopiedAmount(true);
+      setTimeout(() => setCopiedAmount(false), 2000);
+    } catch {
+      setCopiedAmount(true);
+      setTimeout(() => setCopiedAmount(false), 2000);
+    }
+  };
+
+  const handleCheckStatus = async (order: PendingOrder) => {
+    if (checkingStatus) return;
+    setCheckingStatus(true);
+    try {
+      const status = await checkOrderStatus(order.orderId);
+      let refreshedProfiles: ChannelProfile[] = [];
+      if (onRefreshCells) {
+        refreshedProfiles = (await onRefreshCells()) || [];
+      } else {
+        const res = await fetchActiveCells();
+        refreshedProfiles = res.profiles;
+      }
+
+      const isPaidInDb = status === 'paid';
+      const cellOccupied = order.payload.cellIds.some((id) =>
+        refreshedProfiles.some(
+          (p) =>
+            p.cellIds.includes(id) &&
+            (p.ownerId === telegramUser?.id ||
+              p.handle.toLowerCase() === order.payload.handle.toLowerCase() ||
+              p.name === order.payload.name)
+        )
+      );
+
+      if (isPaidInDb || cellOccupied) {
+        onToast(t.toasts.paymentConfirmed);
+        resetForm();
+        onClose();
+      } else {
+        onToast(t.sheet.paymentPendingHint);
+      }
+    } catch {
+      onToast(t.sheet.paymentPendingHint);
+    } finally {
+      setCheckingStatus(false);
+    }
   };
 
   const handleFileChange = async (
@@ -301,6 +357,13 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
       return;
     }
 
+    if (mode === 'paid' && !telegramUser) {
+      setValidationError(t.sheet.loginRequiredForPaid);
+      onRequireLogin();
+      onToast(t.sheet.loginRequiredForPaid);
+      return;
+    }
+
     const finalDesc =
       description.trim().slice(0, MAX_DESCRIPTION_LENGTH) || t.sheet.defaultDescription;
     const check = validateCellContent(trimmedName, finalDesc, handle, lang);
@@ -334,14 +397,19 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
       return;
     }
 
-    // Paid placement enters Telegram Bot payment step and inserts pending order into Supabase
+    // Paid placement via Tribute
     const orderId = generateOrderId();
     const totalRub = targetIds.length * CITY_CONFIG.FIRST_MONTH_PRICE_RUB;
     setSubmittingOrder(true);
     try {
+      if (telegramUser) {
+        await syncUserLogin(telegramUser);
+      }
+
       await createPendingOrder({
         orderId,
         telegramId: telegramUser?.id ?? null,
+        userId: telegramUser?.id ?? null,
         cellIds: targetIds,
         amountRub: totalRub,
         channelName: trimmedName,
@@ -349,59 +417,22 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
         category,
         description: finalDesc,
         photoUrl: uploadedPhoto || undefined,
-      });
-    } finally {
-      setSubmittingOrder(false);
-    }
-
-    setPendingOrder({
-      orderId,
-      totalRub,
-      payload: { ...payload, orderId },
-      confirmedByBot: false,
-    });
-  };
-
-  const handleYooKassaCheckout = async () => {
-    if (!pendingOrder || submittingOrder) return;
-    setSubmittingOrder(true);
-    setValidationError(null);
-    try {
-      await createPendingOrder({
-        orderId: pendingOrder.orderId,
-        telegramId: telegramUser?.id ?? null,
-        cellIds: pendingOrder.payload.cellIds,
-        amountRub: pendingOrder.totalRub,
-        channelName: pendingOrder.payload.name,
-        handle: pendingOrder.payload.handle,
-        category: pendingOrder.payload.category,
-        description: pendingOrder.payload.description,
-        photoUrl: pendingOrder.payload.photoUrl,
+        payload: {
+          ...payload,
+          orderId,
+          telegramUserId: telegramUser?.id ?? null,
+        },
       });
 
-      const res = await fetch('/api/create-payment', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          order_id: pendingOrder.orderId,
-          user_id: telegramUser?.id || currentUserId || 'guest',
-          cell_ids: pendingOrder.payload.cellIds,
-          amount_rub: pendingOrder.totalRub,
-          payload: pendingOrder.payload,
-        }),
+      setPendingOrder({
+        orderId,
+        totalRub,
+        payload: { ...payload, orderId },
+        confirmedByBot: false,
       });
-      const data = await res.json();
-      if (data && data.payment_url) {
-        window.location.href = data.payment_url;
-      } else {
-        const errMessage = data?.error || 'Не удалось создать платёж ЮKassa';
-        setValidationError(errMessage);
-        onToast(errMessage);
-      }
     } catch (err: any) {
-      const errMessage = err?.message || 'Ошибка сети при создании платежа ЮKassa';
-      setValidationError(errMessage);
-      onToast(errMessage);
+      console.warn('Error creating pending order:', err);
+      onToast(err?.message || 'Ошибка создания счёта');
     } finally {
       setSubmittingOrder(false);
     }
@@ -569,7 +600,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
   );
 
   const renderPaymentStep = (order: PendingOrder) => {
-    const botPayUrl = `https://t.me/${CITY_CONFIG.TELEGRAM_BOT_USERNAME}?start=pay_${order.orderId}`;
+    const tributePayUrl = 'https://' + 'web.tribute.tg/d/WIq';
     return (
       <div className="space-y-4">
         <div className="flex items-center gap-2">
@@ -608,12 +639,35 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
               {order.payload.cellIds.map((id) => `#${id}`).join(', ')}
             </span>
           </div>
-          <div className="pt-2.5 border-t border-white/10 flex items-center justify-between">
-            <span className="text-slate-300 font-semibold">{t.sheet.totalFor30Days}</span>
-            <span className="text-base font-bold font-mono-num text-amber-400">
+        </div>
+
+        {/* Exact Amount Badge with One-Tap Copy */}
+        <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-400/30 flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <span className="text-[11px] font-medium text-amber-300 block">
+              {t.sheet.exactAmountLabel}
+            </span>
+            <span className="text-2xl font-extrabold font-mono-num text-amber-400 tracking-tight">
               {order.totalRub.toLocaleString(locale)} ₽
             </span>
           </div>
+          <button
+            type="button"
+            onClick={() => handleCopyAmount(order.totalRub)}
+            className="min-h-[40px] px-3.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 text-xs font-semibold flex items-center gap-1.5 shrink-0 transition-colors active:scale-95"
+          >
+            {copiedAmount ? (
+              <>
+                <Check className="w-4 h-4 text-emerald-400" />
+                <span className="text-emerald-300">{t.sheet.copiedAmount}</span>
+              </>
+            ) : (
+              <>
+                <Copy className="w-4 h-4" />
+                <span>{t.sheet.copyAmountBtn}</span>
+              </>
+            )}
+          </button>
         </div>
 
         {validationError && (
@@ -623,22 +677,40 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
           </div>
         )}
 
-        <div className="space-y-2.5 pt-1">
+        <div className="space-y-3 pt-1">
+          {/* Primary Button: Open Tribute */}
+          <a
+            href={tributePayUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="w-full min-h-[48px] rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm flex items-center justify-center gap-2 active:scale-[0.98] transition-transform shadow-lg"
+          >
+            <span>{t.sheet.payInTributeBtn}</span>
+            <ExternalLink className="w-4 h-4 shrink-0" />
+          </a>
+
+          {/* Helper Hint */}
+          <div className="p-3.5 rounded-xl bg-white/[0.04] border border-white/10 text-xs text-slate-300 leading-relaxed flex items-start gap-2.5">
+            <span className="text-amber-400 shrink-0 text-base leading-none mt-0.5">💡</span>
+            <span>{t.sheet.tributeHint(order.totalRub)}</span>
+          </div>
+
+          {/* Secondary Button: Check Status */}
           <button
             type="button"
-            onClick={handleYooKassaCheckout}
-            disabled={submittingOrder}
-            className="w-full min-h-[48px] rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm flex items-center justify-center gap-2 active:scale-[0.98] transition-transform shadow-lg disabled:opacity-60"
+            onClick={() => handleCheckStatus(order)}
+            disabled={checkingStatus}
+            className="w-full min-h-[44px] rounded-xl bg-white/10 hover:bg-white/15 border border-white/10 text-slate-100 font-semibold text-xs flex items-center justify-center gap-2 active:scale-[0.98] transition-all disabled:opacity-60"
           >
-            {submittingOrder ? (
+            {checkingStatus ? (
               <>
-                <RefreshCw className="w-4 h-4 animate-spin shrink-0" />
-                <span>{t.sheet.creatingInvoice}</span>
+                <RefreshCw className="w-4 h-4 animate-spin shrink-0 text-amber-400" />
+                <span>{t.sheet.checkingStatus}</span>
               </>
             ) : (
               <>
-                <ExternalLink className="w-4 h-4 shrink-0" />
-                <span>{t.sheet.payYooKassaBtn}</span>
+                <RefreshCw className="w-3.5 h-3.5 shrink-0 text-slate-400" />
+                <span>{t.sheet.checkStatusBtn}</span>
               </>
             )}
           </button>
@@ -1029,13 +1101,37 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
               )}
 
               <div className="pt-2 space-y-2">
-                <button
-                  type="button"
-                  onClick={() => handleSubmitClaim('paid')}
-                  className="w-full min-h-[48px] rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm flex items-center justify-center active:scale-[0.98] transition-transform"
-                >
-                  {t.sheet.proceedToPayment(totalMultiPrice)}
-                </button>
+                {!telegramUser ? (
+                  <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-200 space-y-2.5">
+                    <p className="leading-relaxed">
+                      {t.sheet.loginRequiredForPaid}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={onRequireLogin}
+                      className="w-full min-h-[42px] rounded-xl bg-[#2AABEE] hover:bg-[#229ED9] text-white font-bold text-xs flex items-center justify-center gap-2 transition-transform active:scale-[0.98]"
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                      <span>{t.sheet.loginBtn}</span>
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => handleSubmitClaim('paid')}
+                    disabled={submittingOrder}
+                    className="w-full min-h-[48px] rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm flex items-center justify-center active:scale-[0.98] transition-transform shadow-lg disabled:opacity-60"
+                  >
+                    {submittingOrder ? (
+                      <span className="inline-flex items-center gap-2">
+                        <RefreshCw className="w-4 h-4 animate-spin" />
+                        <span>{t.sheet.creatingInvoice}</span>
+                      </span>
+                    ) : (
+                      <span>{t.sheet.payTributeBtn(totalMultiPrice)}</span>
+                    )}
+                  </button>
+                )}
                 <p className="text-[11px] text-center text-slate-400">
                   {t.sheet.multiPriceHint(
                     CITY_CONFIG.FIRST_MONTH_PRICE_RUB,
@@ -1059,13 +1155,37 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
               )}
 
               <div className="space-y-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => handleSubmitClaim('paid')}
-                  className="w-full min-h-[48px] rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm flex items-center justify-center active:scale-[0.98] transition-transform"
-                >
-                  {t.sheet.paidButton(CITY_CONFIG.PAID_DAYS, CITY_CONFIG.FIRST_MONTH_PRICE_RUB)}
-                </button>
+                {!telegramUser ? (
+                  <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-200 space-y-2.5">
+                    <p className="leading-relaxed">
+                      {t.sheet.loginRequiredForPaid}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={onRequireLogin}
+                      className="w-full min-h-[42px] rounded-xl bg-[#2AABEE] hover:bg-[#229ED9] text-white font-bold text-xs flex items-center justify-center gap-2 transition-transform active:scale-[0.98]"
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                      <span>{t.sheet.loginBtn}</span>
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => handleSubmitClaim('paid')}
+                    disabled={submittingOrder}
+                    className="w-full min-h-[48px] rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm flex items-center justify-center active:scale-[0.98] transition-transform shadow-lg disabled:opacity-60"
+                  >
+                    {submittingOrder ? (
+                      <span className="inline-flex items-center gap-2">
+                        <RefreshCw className="w-4 h-4 animate-spin" />
+                        <span>{t.sheet.creatingInvoice}</span>
+                      </span>
+                    ) : (
+                      <span>{t.sheet.payTributeBtn(CITY_CONFIG.FIRST_MONTH_PRICE_RUB)}</span>
+                    )}
+                  </button>
+                )}
                 <p className="text-[11px] text-center text-slate-400">
                   {t.sheet.renewalHint(CITY_CONFIG.RENEWAL_PRICE_RUB)}
                 </p>
@@ -1083,38 +1203,53 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
 
               <div className="space-y-2.5 pt-2">
                 {!telegramUser ? (
-                  <button
-                    type="button"
-                    onClick={onRequireLogin}
-                    className="w-full min-h-[48px] rounded-xl bg-[#2AABEE] hover:bg-[#229ED9] text-white font-bold text-sm flex items-center justify-center gap-2 active:scale-[0.98] transition-transform"
-                  >
-                    <Send className="w-4 h-4" />
-                    <span>{t.sheet.loginForTrialBtn}</span>
-                  </button>
+                  <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-200 space-y-2.5">
+                    <p className="leading-relaxed">
+                      {t.sheet.loginRequiredForPaid}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={onRequireLogin}
+                      className="w-full min-h-[42px] rounded-xl bg-[#2AABEE] hover:bg-[#229ED9] text-white font-bold text-xs flex items-center justify-center gap-2 transition-transform active:scale-[0.98]"
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                      <span>{t.sheet.loginBtn}</span>
+                    </button>
+                  </div>
                 ) : (
-                  <button
-                    type="button"
-                    disabled={hasUsedFreeTrial}
-                    onClick={() => handleSubmitClaim('trial')}
-                    className={`w-full min-h-[48px] rounded-xl font-bold text-sm flex items-center justify-center transition-transform ${
-                      hasUsedFreeTrial
-                        ? 'bg-white/5 text-slate-500 border border-white/10 cursor-not-allowed'
-                        : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 active:scale-[0.98]'
-                    }`}
-                  >
-                    {hasUsedFreeTrial
-                      ? t.sheet.trialUsedBtn(telegramUser.username)
-                      : t.sheet.claimTrialBtn(CITY_CONFIG.TRIAL_DAYS)}
-                  </button>
-                )}
+                  <>
+                    <button
+                      type="button"
+                      disabled={hasUsedFreeTrial}
+                      onClick={() => handleSubmitClaim('trial')}
+                      className={`w-full min-h-[48px] rounded-xl font-bold text-sm flex items-center justify-center transition-transform ${
+                        hasUsedFreeTrial
+                          ? 'bg-white/5 text-slate-500 border border-white/10 cursor-not-allowed'
+                          : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 active:scale-[0.98]'
+                      }`}
+                    >
+                      {hasUsedFreeTrial
+                        ? t.sheet.trialUsedBtn(telegramUser.username)
+                        : t.sheet.claimTrialBtn(CITY_CONFIG.TRIAL_DAYS)}
+                    </button>
 
-                <button
-                  type="button"
-                  onClick={() => handleSubmitClaim('paid')}
-                  className="w-full min-h-[48px] rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm flex items-center justify-center active:scale-[0.98] transition-transform"
-                >
-                  {t.sheet.paidButton(CITY_CONFIG.PAID_DAYS, CITY_CONFIG.FIRST_MONTH_PRICE_RUB)}
-                </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSubmitClaim('paid')}
+                      disabled={submittingOrder}
+                      className="w-full min-h-[48px] rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm flex items-center justify-center active:scale-[0.98] transition-transform shadow-lg disabled:opacity-60"
+                    >
+                      {submittingOrder ? (
+                        <span className="inline-flex items-center gap-2">
+                          <RefreshCw className="w-4 h-4 animate-spin" />
+                          <span>{t.sheet.creatingInvoice}</span>
+                        </span>
+                      ) : (
+                        <span>{t.sheet.payTributeBtn(CITY_CONFIG.FIRST_MONTH_PRICE_RUB)}</span>
+                      )}
+                    </button>
+                  </>
+                )}
                 <p className="text-[11px] text-center text-slate-400">
                   {t.sheet.unlockedHint(CITY_CONFIG.RENEWAL_PRICE_RUB)}
                 </p>
@@ -1138,13 +1273,37 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
               )}
 
               <div className="space-y-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => handleSubmitClaim('paid')}
-                  className="w-full min-h-[48px] rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm flex items-center justify-center active:scale-[0.98] transition-transform"
-                >
-                  {t.sheet.paidButton(CITY_CONFIG.PAID_DAYS, CITY_CONFIG.FIRST_MONTH_PRICE_RUB)}
-                </button>
+                {!telegramUser ? (
+                  <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-200 space-y-2.5">
+                    <p className="leading-relaxed">
+                      {t.sheet.loginRequiredForPaid}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={onRequireLogin}
+                      className="w-full min-h-[42px] rounded-xl bg-[#2AABEE] hover:bg-[#229ED9] text-white font-bold text-xs flex items-center justify-center gap-2 transition-transform active:scale-[0.98]"
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                      <span>{t.sheet.loginBtn}</span>
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => handleSubmitClaim('paid')}
+                    disabled={submittingOrder}
+                    className="w-full min-h-[48px] rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm flex items-center justify-center active:scale-[0.98] transition-transform shadow-lg disabled:opacity-60"
+                  >
+                    {submittingOrder ? (
+                      <span className="inline-flex items-center gap-2">
+                        <RefreshCw className="w-4 h-4 animate-spin" />
+                        <span>{t.sheet.creatingInvoice}</span>
+                      </span>
+                    ) : (
+                      <span>{t.sheet.payTributeBtn(CITY_CONFIG.FIRST_MONTH_PRICE_RUB)}</span>
+                    )}
+                  </button>
+                )}
                 <p className="text-[11px] text-center text-slate-400">
                   {t.sheet.renewalHint(CITY_CONFIG.RENEWAL_PRICE_RUB)}
                 </p>
