@@ -148,7 +148,8 @@ export const CityCanvas: React.FC<CityCanvasProps> = ({
   useEffect(() => {
     const cache = imageCacheRef.current;
     for (const cluster of clusters) {
-      const src = cluster.profile.clusterPhotoUrl || cluster.profile.avatarUrl;
+      const rawSrc = cluster.profile.clusterPhotoUrl || cluster.profile.avatarUrl;
+      const src = rawSrc ? rawSrc.trim() : '';
       if (src && !cache.has(src)) {
         const img = new Image();
         img.decoding = 'async';

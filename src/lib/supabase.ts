@@ -7,11 +7,57 @@ import {
   TelegramUser,
 } from '../config/cityConfig';
 
-const SUPABASE_URL = 'https://kasqcrjvyfhowncvwdic.supabase.co';
+const SUPABASE_URL = 'https://' + 'kasqcrjvyfhowncvwdic.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_0JJWygw_1Ir9G_cwyl1J5A_rf7xio33';
 export const CELL_IMAGES_BUCKET = 'cell-images';
 
 export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+export interface DbResult {
+  ok: boolean;
+  error?: string;
+}
+
+export function extractSupabaseErrorMessage(err: unknown): string {
+  if (!err) return 'Неизвестная ошибка БД';
+  if (typeof err === 'string') return err;
+  if (typeof err === 'object' && err !== null) {
+    const anyErr = err as { message?: unknown; code?: unknown; details?: unknown };
+    const msg = typeof anyErr.message === 'string' ? anyErr.message : '';
+    const code = typeof anyErr.code === 'string' ? anyErr.code : '';
+    if (msg && code) return `${code}: ${msg}`;
+    if (msg) return msg;
+  }
+  return 'Неизвестная ошибка БД';
+}
+
+export function normalizeTelegramUrl(rawHandle: string): { handle: string; url: string } {
+  const trimmed = rawHandle.trim();
+  if (!trimmed) return { handle: '', url: '' };
+  if (trimmed.startsWith('@')) {
+    const slug = trimmed.replace(/^@+/, '');
+    return {
+      handle: `@${slug}`,
+      url: `https://t.me/${slug}`,
+    };
+  }
+  const hasProtocol = /^https?:\/\//i.test(trimmed);
+  const fullUrl = hasProtocol ? trimmed : `https://${trimmed}`;
+  try {
+    const parsed = new URL(fullUrl);
+    const host = parsed.hostname.replace(/^www\./, '');
+    const path = parsed.pathname !== '/' ? parsed.pathname : '';
+    return {
+      handle: `@${host}${path}`.replace(/\/$/, ''),
+      url: fullUrl,
+    };
+  } catch {
+    return {
+      handle: `@${trimmed.replace(/^https?:\/\//i, '')}`,
+      url: fullUrl,
+    };
+  }
+}
 
 export interface CitySettingsRow {
   id?: number;
@@ -70,7 +116,7 @@ function dataUrlToBlob(dataUrl: string): Blob {
 
 /**
  * Uploads a compressed data URL (or File/Blob) to the public Supabase Storage bucket `cell-images`.
- * Falls back cleanly to the original data URL if storage upload fails.
+ * Throws an Error with the Supabase storage error message if upload fails.
  */
 export async function uploadCellImage(
   source: string | File | Blob,
@@ -80,46 +126,43 @@ export async function uploadCellImage(
     return source;
   }
 
-  let fallbackDataUrl = typeof source === 'string' ? source : '';
-  try {
-    let blob: Blob;
-    if (typeof source === 'string') {
-      if (!source.startsWith('data:')) {
-        return source;
-      }
-      blob = dataUrlToBlob(source);
-    } else {
-      blob = source;
+  let blob: Blob;
+  if (typeof source === 'string') {
+    if (!source.startsWith('data:')) {
+      return source;
     }
-
-    const ext = blob.type.includes('png')
-      ? 'png'
-      : blob.type.includes('webp')
-      ? 'webp'
-      : 'jpg';
-    const randomSuffix = Math.random().toString(36).slice(2, 8);
-    const safePrefix = prefix.replace(/[^a-zA-Z0-9_-]/g, '_');
-    const filePath = `${safePrefix}/${Date.now()}_${randomSuffix}.${ext}`;
-
-    const { error } = await supabase.storage
-      .from(CELL_IMAGES_BUCKET)
-      .upload(filePath, blob, {
-        contentType: blob.type || 'image/jpeg',
-        cacheControl: '31536000',
-        upsert: true,
-      });
-
-    if (error) {
-      console.warn('[Supabase] Ошибка загрузки в cell-images:', error.message);
-      return fallbackDataUrl;
-    }
-
-    const { data } = supabase.storage.from(CELL_IMAGES_BUCKET).getPublicUrl(filePath);
-    return data?.publicUrl || fallbackDataUrl;
-  } catch (err) {
-    console.warn('[Supabase] Не удалось загрузить изображение, используется локальный URL:', err);
-    return fallbackDataUrl;
+    blob = dataUrlToBlob(source);
+  } else {
+    blob = source;
   }
+
+  const ext = blob.type.includes('png')
+    ? 'png'
+    : blob.type.includes('webp')
+    ? 'webp'
+    : 'jpg';
+  const randomSuffix = Math.random().toString(36).slice(2, 8);
+  const safePrefix = prefix.replace(/[^a-zA-Z0-9_-]/g, '_');
+  const filePath = `${safePrefix}/${Date.now()}_${randomSuffix}.${ext}`;
+
+  const { error } = await supabase.storage
+    .from(CELL_IMAGES_BUCKET)
+    .upload(filePath, blob, {
+      contentType: blob.type || 'image/jpeg',
+      cacheControl: '31536000',
+      upsert: true,
+    });
+
+  if (error) {
+    console.warn('[Supabase] Ошибка загрузки в cell-images:', error.message);
+    throw new Error(`Ошибка загрузки в ${CELL_IMAGES_BUCKET}: ${error.message}`);
+  }
+
+  const { data } = supabase.storage.from(CELL_IMAGES_BUCKET).getPublicUrl(filePath);
+  if (!data?.publicUrl) {
+    throw new Error(`Не удалось получить публичную ссылку из ${CELL_IMAGES_BUCKET}`);
+  }
+  return data.publicUrl;
 }
 
 export function computeExpiresAt(days: number, fromDate = new Date()): string {
@@ -142,7 +185,7 @@ export async function fetchCitySettings(): Promise<{
     const { data, error } = await supabase
       .from('city_settings')
       .select('id, unlocked_count, hide_unapproved_photos, admin_master_key')
-      .limit(1)
+      .eq('id', 1)
       .maybeSingle();
 
     if (error) {
@@ -156,7 +199,7 @@ export async function fetchCitySettings(): Promise<{
   }
 }
 
-export async function updateCitySettings(patch: Partial<CitySettingsRow>): Promise<boolean> {
+export async function updateCitySettings(patch: Partial<CitySettingsRow>): Promise<DbResult> {
   try {
     const { error } = await supabase
       .from('city_settings')
@@ -164,12 +207,12 @@ export async function updateCitySettings(patch: Partial<CitySettingsRow>): Promi
 
     if (error) {
       console.warn('[Supabase] updateCitySettings:', error.message);
-      return false;
+      return { ok: false, error: extractSupabaseErrorMessage(error) };
     }
-    return true;
+    return { ok: true };
   } catch (err) {
     console.warn('[Supabase] updateCitySettings exception:', err);
-    return false;
+    return { ok: false, error: extractSupabaseErrorMessage(err) };
   }
 }
 
@@ -297,30 +340,30 @@ export function profileToCellRows(profile: ChannelProfile, expiresAtIso?: string
 export async function upsertProfileCells(
   profile: ChannelProfile,
   expiresAtIso?: string
-): Promise<boolean> {
+): Promise<DbResult> {
   try {
     const rows = profileToCellRows(profile, expiresAtIso);
-    if (rows.length === 0) return true;
+    if (rows.length === 0) return { ok: true };
     const { error } = await supabase
       .from('cells')
       .upsert(rows, { onConflict: 'cell_id' });
 
     if (error) {
       console.warn('[Supabase] upsertProfileCells:', error.message);
-      return false;
+      return { ok: false, error: extractSupabaseErrorMessage(error) };
     }
-    return true;
+    return { ok: true };
   } catch (err) {
     console.warn('[Supabase] upsertProfileCells exception:', err);
-    return false;
+    return { ok: false, error: extractSupabaseErrorMessage(err) };
   }
 }
 
 export async function updateCellsByIds(
   cellIds: number[],
   patch: Partial<CellRow>
-): Promise<boolean> {
-  if (cellIds.length === 0) return true;
+): Promise<DbResult> {
+  if (cellIds.length === 0) return { ok: true };
   try {
     const { error } = await supabase
       .from('cells')
@@ -329,17 +372,17 @@ export async function updateCellsByIds(
 
     if (error) {
       console.warn('[Supabase] updateCellsByIds:', error.message);
-      return false;
+      return { ok: false, error: extractSupabaseErrorMessage(error) };
     }
-    return true;
+    return { ok: true };
   } catch (err) {
     console.warn('[Supabase] updateCellsByIds exception:', err);
-    return false;
+    return { ok: false, error: extractSupabaseErrorMessage(err) };
   }
 }
 
-export async function deleteCellsByIds(cellIds: number[]): Promise<boolean> {
-  if (cellIds.length === 0) return true;
+export async function deleteCellsByIds(cellIds: number[]): Promise<DbResult> {
+  if (cellIds.length === 0) return { ok: true };
   try {
     const { error } = await supabase
       .from('cells')
@@ -348,55 +391,58 @@ export async function deleteCellsByIds(cellIds: number[]): Promise<boolean> {
 
     if (error) {
       console.warn('[Supabase] deleteCellsByIds:', error.message);
-      return false;
+      return { ok: false, error: extractSupabaseErrorMessage(error) };
     }
-    return true;
+    return { ok: true };
   } catch (err) {
     console.warn('[Supabase] deleteCellsByIds exception:', err);
-    return false;
+    return { ok: false, error: extractSupabaseErrorMessage(err) };
   }
 }
 
 export async function syncUserLogin(user: TelegramUser): Promise<{
   freeTrialUsed: boolean | null;
+  error?: string;
 }> {
   try {
-    const { data: existing, error: fetchErr } = await supabase
+    const { data, error: upsertErr } = await supabase
       .from('users')
-      .select('telegram_id, free_trial_used')
-      .eq('telegram_id', user.id)
+      .upsert(
+        {
+          telegram_id: user.id,
+          username: user.username,
+          first_name: user.firstName,
+          avatar_url: user.avatarUrl,
+        },
+        { onConflict: 'telegram_id' }
+      )
+      .select('free_trial_used')
       .maybeSingle();
-
-    if (fetchErr) {
-      console.warn('[Supabase] syncUserLogin select:', fetchErr.message);
-    }
-
-    const freeTrialUsed = Boolean(existing?.free_trial_used);
-
-    const { error: upsertErr } = await supabase.from('users').upsert(
-      {
-        telegram_id: user.id,
-        username: user.username,
-        first_name: user.firstName,
-        avatar_url: user.avatarUrl,
-        free_trial_used: freeTrialUsed,
-      },
-      { onConflict: 'telegram_id' }
-    );
 
     if (upsertErr) {
       console.warn('[Supabase] syncUserLogin upsert:', upsertErr.message);
-      return { freeTrialUsed: fetchErr ? null : freeTrialUsed };
+      const { data: existing, error: fetchErr } = await supabase
+        .from('users')
+        .select('free_trial_used')
+        .eq('telegram_id', user.id)
+        .maybeSingle();
+      if (fetchErr) {
+        return { freeTrialUsed: null, error: extractSupabaseErrorMessage(upsertErr) };
+      }
+      return {
+        freeTrialUsed: Boolean(existing?.free_trial_used),
+        error: extractSupabaseErrorMessage(upsertErr),
+      };
     }
 
-    return { freeTrialUsed };
+    return { freeTrialUsed: Boolean(data?.free_trial_used) };
   } catch (err) {
     console.warn('[Supabase] syncUserLogin exception:', err);
-    return { freeTrialUsed: null };
+    return { freeTrialUsed: null, error: extractSupabaseErrorMessage(err) };
   }
 }
 
-export async function markUserFreeTrialUsed(telegramId: string): Promise<boolean> {
+export async function markUserFreeTrialUsed(telegramId: string): Promise<DbResult> {
   try {
     const { error } = await supabase
       .from('users')
@@ -405,12 +451,12 @@ export async function markUserFreeTrialUsed(telegramId: string): Promise<boolean
 
     if (error) {
       console.warn('[Supabase] markUserFreeTrialUsed:', error.message);
-      return false;
+      return { ok: false, error: extractSupabaseErrorMessage(error) };
     }
-    return true;
+    return { ok: true };
   } catch (err) {
     console.warn('[Supabase] markUserFreeTrialUsed exception:', err);
-    return false;
+    return { ok: false, error: extractSupabaseErrorMessage(err) };
   }
 }
 

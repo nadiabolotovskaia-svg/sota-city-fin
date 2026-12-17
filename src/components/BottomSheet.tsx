@@ -28,7 +28,9 @@ import { validateCellContent, validateImageFile } from '../utils/moderation';
 import { Language, TRANSLATIONS } from '../i18n/translations';
 import {
   checkOrderStatus,
+  computeExpiresAt,
   fetchActiveCells,
+  normalizeTelegramUrl,
   supabase,
   uploadCellImage,
 } from '../lib/supabase';
@@ -42,6 +44,8 @@ export interface ClaimPayload {
   mode: 'trial' | 'paid';
   photoUrl?: string;
   orderId?: string;
+  profileId?: string;
+  skipDbSync?: boolean;
 }
 
 export interface EditProfilePayload {
@@ -292,8 +296,10 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
         onUpdateProfilePhoto(target, uploadedUrl);
         onToast(t.toasts.photoUpdated);
       }
-    } catch {
-      onToast(t.toasts.imageUploadFailed);
+    } catch (err: any) {
+      const msg = err?.message || t.toasts.imageUploadFailed;
+      setValidationError(msg);
+      onToast(msg);
     } finally {
       setUploadingPhoto(false);
     }
@@ -396,8 +402,95 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
     };
 
     if (mode === 'trial') {
-      onClaim(payload);
-      resetForm();
+      if (!telegramUser) {
+        onRequireLogin();
+        onToast(t.toasts.loginForTrialAction);
+        return;
+      }
+      if (hasUsedFreeTrial) {
+        setValidationError(t.toasts.trialAlreadyUsed);
+        onToast(t.toasts.trialAlreadyUsed);
+        return;
+      }
+      const freeStart = CITY_CONFIG.FREE_UNLOCK_START_ID;
+      const freeEnd = freeStart + unlockedCount;
+      const hasInvalidTrialCell = targetIds.some((id) => id < freeStart || id >= freeEnd);
+      if (hasInvalidTrialCell) {
+        setValidationError(t.toasts.trialOnlyCyan);
+        onToast(t.toasts.trialOnlyCyan);
+        return;
+      }
+
+      setSubmittingOrder(true);
+      setValidationError(null);
+      try {
+        // 1. Upsert user in `users` with free_trial_used: true
+        const { error: trialUserError } = await supabase.from('users').upsert(
+          {
+            telegram_id: telegramUser.id,
+            username: telegramUser.username || '',
+            first_name: telegramUser.firstName || 'Резидент',
+            avatar_url: telegramUser.avatarUrl || '',
+            free_trial_used: true,
+          },
+          { onConflict: 'telegram_id' }
+        );
+
+        if (trialUserError) {
+          const msg = `Ошибка профиля (${trialUserError.code || 'users'}): ${trialUserError.message}`;
+          setValidationError(msg);
+          onToast(msg);
+          return;
+        }
+
+        // 2. Insert cell(s) into `cells` with moderation_status: 'pending'
+        const profileId = `user_${Date.now()}`;
+        const ownerId = currentUserId || `tg_${telegramUser.id}`;
+        const expiresAt = computeExpiresAt(CITY_CONFIG.TRIAL_DAYS);
+        const { handle: normalizedHandle, url: normalizedUrl } = normalizeTelegramUrl(payload.handle);
+        const cellRows = targetIds.map((cellId) => ({
+          cell_id: cellId,
+          profile_id: profileId,
+          owner_id: ownerId,
+          name: payload.name,
+          handle: normalizedHandle,
+          telegram_url: normalizedUrl,
+          category: payload.category,
+          description: payload.description,
+          avatar_url: payload.photoUrl || '',
+          cluster_photo_url: targetIds.length > 1 ? payload.photoUrl || null : null,
+          likes: 1,
+          bonus_days_applied: 0,
+          is_founder: false,
+          moderation_status: 'pending',
+          expires_at: expiresAt,
+        }));
+
+        const { error: cellInsertError } = await supabase.from('cells').insert(cellRows);
+        if (cellInsertError) {
+          await supabase
+            .from('users')
+            .update({ free_trial_used: false })
+            .eq('telegram_id', telegramUser.id);
+          const msg = `Ошибка размещения (${cellInsertError.code || 'cells'}): ${cellInsertError.message}`;
+          setValidationError(msg);
+          onToast(msg);
+          return;
+        }
+
+        onClaim({
+          ...payload,
+          profileId,
+          skipDbSync: true,
+        });
+        resetForm();
+      } catch (err: any) {
+        const msg = err?.message || 'Ошибка при сохранении соты в Supabase';
+        setValidationError(msg);
+        onToast(msg);
+      } finally {
+        setSubmittingOrder(false);
+      }
       return;
     }
 
@@ -445,6 +538,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
             telegram_id: telegramUser.id,
             username: telegramUser.username || '',
             first_name: telegramUser.firstName || 'Резидент',
+            avatar_url: telegramUser.avatarUrl || '',
           },
           { onConflict: 'telegram_id' }
         );
@@ -498,7 +592,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
       <div className="space-y-3">
         {/* Standard image/avatar upload with instant preview */}
         <div className="flex items-center gap-3 p-3 rounded-2xl bg-[#090B10] border border-white/10">
-          {uploadedPhoto ? (
+          {uploadedPhoto?.trim() ? (
             <img
               src={uploadedPhoto}
               alt={t.sheet.coverTitle}
@@ -811,12 +905,18 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
           {!pendingOrder && profile?.isFounder && (
             <div className="space-y-4">
               <div className="flex items-center gap-3.5">
-                <img
-                  src={profile.avatarUrl}
-                  alt={profile.name}
-                  referrerPolicy="no-referrer"
-                  className="w-16 h-16 rounded-2xl object-cover border border-amber-400/50 shrink-0"
-                />
+                {profile.avatarUrl?.trim() ? (
+                  <img
+                    src={profile.avatarUrl}
+                    alt={profile.name}
+                    referrerPolicy="no-referrer"
+                    className="w-16 h-16 rounded-2xl object-cover border border-amber-400/50 shrink-0"
+                  />
+                ) : (
+                  <div className="w-16 h-16 rounded-2xl bg-amber-500/15 border border-amber-400/50 flex items-center justify-center font-mono-num text-base font-bold text-amber-300 shrink-0">
+                    #0
+                  </div>
+                )}
                 <div className="min-w-0">
                   <div className="flex items-center gap-2 text-xs text-amber-300 font-medium">
                     <span>{t.sheet.founderBadge}</span>
@@ -864,7 +964,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
                 </div>
 
                 <div className="flex items-center gap-3 p-3 rounded-2xl bg-[#090B10] border border-white/10">
-                  {editPhoto ? (
+                  {editPhoto?.trim() ? (
                     <img
                       src={editPhoto}
                       alt={t.sheet.coverTitle}
@@ -998,7 +1098,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
             ) : (
             <div className="space-y-4">
               <div className="flex items-start gap-3.5">
-                {profile.clusterPhotoUrl || profile.avatarUrl ? (
+                {(profile.clusterPhotoUrl || profile.avatarUrl)?.trim() ? (
                   hidePendingPhotos && profile.moderationStatus === 'pending' ? (
                     <div className="w-16 h-16 rounded-2xl bg-[#182032] border border-amber-400/35 flex flex-col items-center justify-center gap-1 text-amber-300 shrink-0 px-1 text-center">
                       <Clock className="w-4 h-4" />
@@ -1008,7 +1108,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
                     </div>
                   ) : (
                     <img
-                      src={profile.clusterPhotoUrl || profile.avatarUrl}
+                      src={(profile.clusterPhotoUrl || profile.avatarUrl).trim()}
                       alt={profile.name}
                       referrerPolicy="no-referrer"
                       className="w-16 h-16 rounded-2xl object-cover border border-white/15 shrink-0"
@@ -1284,17 +1384,24 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
                   <>
                     <button
                       type="button"
-                      disabled={hasUsedFreeTrial}
+                      disabled={hasUsedFreeTrial || submittingOrder}
                       onClick={() => handleSubmitClaim('trial')}
-                      className={`w-full min-h-[48px] rounded-xl font-bold text-sm flex items-center justify-center transition-transform ${
+                      className={`w-full min-h-[48px] rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition-transform ${
                         hasUsedFreeTrial
                           ? 'bg-white/5 text-slate-500 border border-white/10 cursor-not-allowed'
-                          : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 active:scale-[0.98]'
+                          : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 active:scale-[0.98] disabled:opacity-60'
                       }`}
                     >
-                      {hasUsedFreeTrial
-                        ? t.sheet.trialUsedBtn(telegramUser.username)
-                        : t.sheet.claimTrialBtn(CITY_CONFIG.TRIAL_DAYS)}
+                      {submittingOrder && !hasUsedFreeTrial ? (
+                        <>
+                          <RefreshCw className="w-4 h-4 animate-spin" />
+                          <span>{lang === 'ru' ? 'Сохраняем соту...' : 'Saving cell...'}</span>
+                        </>
+                      ) : hasUsedFreeTrial ? (
+                        t.sheet.trialUsedBtn(telegramUser.username)
+                      ) : (
+                        t.sheet.claimTrialBtn(CITY_CONFIG.TRIAL_DAYS)
+                      )}
                     </button>
 
                     <button

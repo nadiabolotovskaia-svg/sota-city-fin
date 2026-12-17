@@ -50,10 +50,12 @@ import {
 import {
   computeExpiresAt,
   deleteCellsByIds,
+  extractSupabaseErrorMessage,
   fetchActiveCells,
   fetchCitySettings,
   markOrderPaid,
   markUserFreeTrialUsed,
+  normalizeTelegramUrl,
   syncUserLogin,
   updateCellsByIds,
   updateCitySettings,
@@ -66,34 +68,6 @@ const MASTER_KEY_HASH_STORAGE_KEY = 'sota_city_master_key_hash_v1';
 const MASTER_KEY_CUSTOM_FLAG_KEY = 'sota_city_master_key_custom_v1';
 const ADMIN_SESSION_KEY = 'sota_city_admin_session_v1';
 const DEFAULT_MASTER_KEY = 'SOTA-ADMIN-2027';
-
-function normalizeTelegramUrl(rawHandle: string): { handle: string; url: string } {
-  const trimmed = rawHandle.trim();
-  if (!trimmed) return { handle: '', url: '' };
-  if (trimmed.startsWith('@')) {
-    const slug = trimmed.replace(/^@+/, '');
-    return {
-      handle: `@${slug}`,
-      url: `https://t.me/${slug}`,
-    };
-  }
-  const hasProtocol = /^https?:\/\//i.test(trimmed);
-  const fullUrl = hasProtocol ? trimmed : `https://${trimmed}`;
-  try {
-    const parsed = new URL(fullUrl);
-    const host = parsed.hostname.replace(/^www\./, '');
-    const path = parsed.pathname !== '/' ? parsed.pathname : '';
-    return {
-      handle: `@${host}${path}`.replace(/\/$/, ''),
-      url: fullUrl,
-    };
-  } catch {
-    return {
-      handle: `@${trimmed.replace(/^https?:\/\//i, '')}`,
-      url: fullUrl,
-    };
-  }
-}
 
 function makeTelegramAvatar(letter: string): string {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80">
@@ -306,6 +280,7 @@ export default function App() {
   const [focusTarget, setFocusTarget] = useState<{ cellId: number; nonce: number } | null>(null);
   const [hoverInfo, setHoverInfo] = useState<HoveredCellInfo | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [dbStatus, setDbStatus] = useState<{ ok: boolean; message: string } | null>(null);
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const founderFileInputRef = useRef<HTMLInputElement | null>(null);
@@ -368,6 +343,19 @@ export default function App() {
       ]);
       if (!active) return;
 
+      const initialErr = settingsRes.error || cellsRes.error;
+      if (initialErr) {
+        setDbStatus({
+          ok: false,
+          message: `DB Error: ${extractSupabaseErrorMessage(initialErr)}`,
+        });
+      } else {
+        setDbStatus({
+          ok: true,
+          message: 'DB: Supabase OK',
+        });
+      }
+
       if (settingsRes.data) {
         if (typeof settingsRes.data.unlocked_count === 'number') {
           const nextUnlocked = Math.max(
@@ -391,7 +379,7 @@ export default function App() {
         }
       }
 
-      if (!cellsRes.error && cellsRes.profiles.length > 0) {
+      if (!cellsRes.error) {
         const hasFounderInDb = cellsRes.profiles.some((p) => p.isFounder || p.cellIds.includes(0));
         const founderSeed = initialProfiles.find((p) => p.isFounder);
         const merged =
@@ -403,12 +391,19 @@ export default function App() {
 
       const activeUser = redirectedUser ?? telegramUser;
       if (activeUser) {
-        const { freeTrialUsed } = await syncUserLogin(activeUser);
+        const { freeTrialUsed, error: userErr } = await syncUserLogin(activeUser);
         if (!active) return;
-        if (freeTrialUsed) {
+        if (userErr) {
+          setDbStatus((prev) =>
+            prev && !prev.ok ? prev : { ok: false, message: `DB Error: ${userErr}` }
+          );
+        }
+        if (freeTrialUsed === true) {
           setUsedTrialTelegramIds((prev) =>
             prev.includes(activeUser.id) ? prev : [...prev, activeUser.id]
           );
+        } else if (freeTrialUsed === false) {
+          setUsedTrialTelegramIds((prev) => prev.filter((id) => id !== activeUser.id));
         }
       }
     })();
@@ -550,6 +545,14 @@ export default function App() {
   const handleGenerateNewMasterKey = useCallback(async () => {
     const nextKey = generateStrongMasterKey();
     const nextHash = await hashMasterKey(nextKey);
+    const res = await updateCitySettings({ admin_master_key: nextHash });
+    if (!res.ok) {
+      const errMsg = res.error || 'Не удалось сохранить ключ в Supabase';
+      setDbStatus({ ok: false, message: `DB Error: ${errMsg}` });
+      showToast(`Ошибка Supabase: ${errMsg}`);
+      return;
+    }
+    setDbStatus({ ok: true, message: 'DB: Supabase OK' });
     remoteMasterKeyRef.current = nextHash;
     try {
       localStorage.setItem(MASTER_KEY_HASH_STORAGE_KEY, nextHash);
@@ -557,7 +560,6 @@ export default function App() {
     } catch {
       // Ignore
     }
-    void updateCitySettings({ admin_master_key: nextHash });
     setIsCustomMasterKey(true);
     setGeneratedMasterKey(nextKey);
     setCopiedMasterKey(false);
@@ -592,8 +594,8 @@ export default function App() {
         const uploadedUrl = await uploadCellImage(dataUrl, 'founder_0');
         setFounderPhoto(uploadedUrl);
         showToast(t.toasts.founderPhotoUploaded);
-      } catch {
-        showToast(t.toasts.imageUploadFailed);
+      } catch (err: any) {
+        showToast(err?.message || t.toasts.imageUploadFailed);
       } finally {
         setFounderPhotoUploading(false);
       }
@@ -601,7 +603,7 @@ export default function App() {
     [lang, showToast, t.toasts.founderPhotoUploaded, t.toasts.imageUploadFailed]
   );
 
-  const handleSaveFounder = useCallback(() => {
+  const handleSaveFounder = useCallback(async () => {
     if (!founderName.trim()) {
       showToast(t.toasts.founderNameRequired);
       return;
@@ -621,12 +623,20 @@ export default function App() {
         }
       : null;
 
+    if (updatedFounder) {
+      const res = await upsertProfileCells(updatedFounder, computeExpiresAt(3650));
+      if (!res.ok) {
+        const errMsg = res.error || 'Не удалось обновить Штаб #0';
+        setDbStatus({ ok: false, message: `DB Error: ${errMsg}` });
+        showToast(`Ошибка Supabase: ${errMsg}`);
+        return;
+      }
+      setDbStatus({ ok: true, message: 'DB: Supabase OK' });
+    }
+
     setProfiles((prev) =>
       prev.map((p) => (p.isFounder && updatedFounder ? updatedFounder : p))
     );
-    if (updatedFounder) {
-      void upsertProfileCells(updatedFounder, computeExpiresAt(3650));
-    }
     showToast(t.toasts.founderUpdated);
   }, [
     founderDesc,
@@ -639,7 +649,7 @@ export default function App() {
     t.toasts.founderUpdated,
   ]);
 
-  const handleClearCellById = useCallback(() => {
+  const handleClearCellById = useCallback(async () => {
     const parsed = Number.parseInt(moderateCellInput.trim(), 10);
     if (!Number.isFinite(parsed) || parsed < 0 || parsed >= CITY_CONFIG.TOTAL_CELLS) {
       showToast(t.toasts.invalidCellId(CITY_CONFIG.TOTAL_CELLS - 1));
@@ -656,6 +666,15 @@ export default function App() {
       return;
     }
 
+    const res = await deleteCellsByIds([parsed]);
+    if (!res.ok) {
+      const errMsg = res.error || 'Не удалось удалить ячейку в Supabase';
+      setDbStatus({ ok: false, message: `DB Error: ${errMsg}` });
+      showToast(`Ошибка Supabase: ${errMsg}`);
+      return;
+    }
+    setDbStatus({ ok: true, message: 'DB: Supabase OK' });
+
     setProfiles((prev) =>
       prev
         .map((p) =>
@@ -665,7 +684,6 @@ export default function App() {
         )
         .filter((p) => p.cellIds.length > 0)
     );
-    void deleteCellsByIds([parsed]);
     if (selectedCellId === parsed) {
       setSheetOpen(false);
       setSelectedCellId(null);
@@ -674,7 +692,7 @@ export default function App() {
     showToast(t.toasts.cellCleared(parsed));
   }, [moderateCellInput, profiles, selectedCellId, showToast, t.toasts]);
 
-  const handleExtendCellById = useCallback(() => {
+  const handleExtendCellById = useCallback(async () => {
     const parsedId = Number.parseInt(moderateCellInput.trim(), 10);
     if (!Number.isFinite(parsedId) || parsedId < 1 || parsedId >= CITY_CONFIG.TOTAL_CELLS) {
       showToast(t.toasts.cellIdRequiredForExtend(CITY_CONFIG.TOTAL_CELLS - 1));
@@ -690,12 +708,20 @@ export default function App() {
     }
 
     const nextDaysLeft = target.daysLeft + daysToAdd;
+    const res = await updateCellsByIds(target.cellIds, {
+      expires_at: computeExpiresAt(nextDaysLeft),
+    });
+    if (!res.ok) {
+      const errMsg = res.error || 'Не удалось продлить срок в Supabase';
+      setDbStatus({ ok: false, message: `DB Error: ${errMsg}` });
+      showToast(`Ошибка Supabase: ${errMsg}`);
+      return;
+    }
+    setDbStatus({ ok: true, message: 'DB: Supabase OK' });
+
     setProfiles((prev) =>
       prev.map((p) => (p.id === target.id ? { ...p, daysLeft: nextDaysLeft } : p))
     );
-    void updateCellsByIds(target.cellIds, {
-      expires_at: computeExpiresAt(nextDaysLeft),
-    });
     setExtendDaysInput(String(daysToAdd));
     showToast(t.toasts.cellExtended(parsedId, daysToAdd, nextDaysLeft));
   }, [extendDaysInput, moderateCellInput, profiles, showToast, t.toasts]);
@@ -717,11 +743,20 @@ export default function App() {
     setSelectedForDeletion([]);
   }, []);
 
-  const handleDeleteSelectedCells = useCallback(() => {
+  const handleDeleteSelectedCells = useCallback(async () => {
     if (selectedForDeletion.length === 0) return;
     const toDelete = new Set(selectedForDeletion);
     const deletedIds = Array.from(toDelete);
     const deletedCount = deletedIds.length;
+
+    const res = await deleteCellsByIds(deletedIds);
+    if (!res.ok) {
+      const errMsg = res.error || 'Не удалось удалить соты в Supabase';
+      setDbStatus({ ok: false, message: `DB Error: ${errMsg}` });
+      showToast(`Ошибка Supabase: ${errMsg}`);
+      return;
+    }
+    setDbStatus({ ok: true, message: 'DB: Supabase OK' });
 
     setProfiles((prev) =>
       prev
@@ -739,8 +774,6 @@ export default function App() {
         .filter((p) => p.cellIds.length > 0)
     );
 
-    void deleteCellsByIds(deletedIds);
-
     if (selectedCellId !== null && toDelete.has(selectedCellId)) {
       setSheetOpen(false);
       setSelectedCellId(null);
@@ -755,7 +788,7 @@ export default function App() {
     [profiles]
   );
 
-  const handleApplySubscribers = useCallback(() => {
+  const handleApplySubscribers = useCallback(async () => {
     const parsed = Number.parseInt(subscriberInput.trim(), 10);
     if (!Number.isFinite(parsed)) {
       setSubscriberInput(String(unlockedCount));
@@ -766,51 +799,80 @@ export default function App() {
       CITY_CONFIG.INITIAL_UNLOCKED,
       Math.min(CITY_CONFIG.TOTAL_CELLS, parsed)
     );
+    const res = await updateCitySettings({ unlocked_count: clamped });
+    if (!res.ok) {
+      const errMsg = res.error || 'Не удалось обновить unlocked_count в Supabase';
+      setDbStatus({ ok: false, message: `DB Error: ${errMsg}` });
+      showToast(`Ошибка Supabase: ${errMsg}`);
+      return;
+    }
+    setDbStatus({ ok: true, message: 'DB: Supabase OK' });
     setUnlockedCount(clamped);
     setSubscriberInput(String(clamped));
-    void updateCitySettings({ unlocked_count: clamped });
     showToast(t.toasts.unlockedUpdated(clamped.toLocaleString(locale)));
   }, [locale, showToast, subscriberInput, t.toasts, unlockedCount]);
 
-  const handleIncrementSubscribers = useCallback((delta: number) => {
-    setUnlockedCount((prev) => {
+  const handleIncrementSubscribers = useCallback(
+    async (delta: number) => {
       const next = Math.max(
         CITY_CONFIG.INITIAL_UNLOCKED,
-        Math.min(CITY_CONFIG.TOTAL_CELLS, prev + delta)
+        Math.min(CITY_CONFIG.TOTAL_CELLS, unlockedCount + delta)
       );
+      const res = await updateCitySettings({ unlocked_count: next });
+      if (!res.ok) {
+        const errMsg = res.error || 'Не удалось обновить unlocked_count в Supabase';
+        setDbStatus({ ok: false, message: `DB Error: ${errMsg}` });
+        showToast(`Ошибка Supabase: ${errMsg}`);
+        return;
+      }
+      setDbStatus({ ok: true, message: 'DB: Supabase OK' });
+      setUnlockedCount(next);
       setSubscriberInput(String(next));
-      void updateCitySettings({ unlocked_count: next });
-      return next;
-    });
-  }, []);
+    },
+    [showToast, unlockedCount]
+  );
 
   const handleApproveModeration = useCallback(
-    (profileId: string) => {
+    async (profileId: string) => {
       const target = profiles.find((p) => p.id === profileId);
+      if (target) {
+        const res = await updateCellsByIds(target.cellIds, { moderation_status: 'approved' });
+        if (!res.ok) {
+          const errMsg = res.error || 'Не удалось одобрить карточку в Supabase';
+          setDbStatus({ ok: false, message: `DB Error: ${errMsg}` });
+          showToast(`Ошибка Supabase: ${errMsg}`);
+          return;
+        }
+        setDbStatus({ ok: true, message: 'DB: Supabase OK' });
+      }
       setProfiles((prev) =>
         prev.map((p) =>
           p.id === profileId ? { ...p, moderationStatus: 'approved' } : p
         )
       );
-      if (target) {
-        void updateCellsByIds(target.cellIds, { moderation_status: 'approved' });
-      }
       showToast(t.toasts.moderationApproved);
     },
     [profiles, showToast, t.toasts.moderationApproved]
   );
 
   const handleRejectModeration = useCallback(
-    (profileId: string) => {
+    async (profileId: string) => {
       const target = profiles.find((p) => p.id === profileId);
-      setProfiles((prev) => prev.filter((p) => p.id !== profileId));
       if (target) {
-        void deleteCellsByIds(target.cellIds);
+        const res = await deleteCellsByIds(target.cellIds);
+        if (!res.ok) {
+          const errMsg = res.error || 'Не удалось отклонить карточку в Supabase';
+          setDbStatus({ ok: false, message: `DB Error: ${errMsg}` });
+          showToast(`Ошибка Supabase: ${errMsg}`);
+          return;
+        }
+        setDbStatus({ ok: true, message: 'DB: Supabase OK' });
         if (selectedCellId !== null && target.cellIds.includes(selectedCellId)) {
           setSheetOpen(false);
           setSelectedCellId(null);
         }
       }
+      setProfiles((prev) => prev.filter((p) => p.id !== profileId));
       showToast(t.toasts.moderationRejected);
     },
     [profiles, selectedCellId, showToast, t.toasts.moderationRejected]
@@ -936,11 +998,11 @@ export default function App() {
   );
 
   const handleClaim = useCallback(
-    (payload: ClaimPayload) => {
+    async (payload: ClaimPayload) => {
       const { handle, url } = normalizeTelegramUrl(payload.handle);
       const isTrial = payload.mode === 'trial';
 
-      if (isTrial) {
+      if (isTrial && !payload.skipDbSync) {
         const freeStart = CITY_CONFIG.FREE_UNLOCK_START_ID;
         const freeEnd = freeStart + unlockedCount;
         const hasInvalidTrialCell = payload.cellIds.some(
@@ -962,7 +1024,7 @@ export default function App() {
       }
 
       const newProfile: ChannelProfile = {
-        id: `user_${Date.now()}`,
+        id: payload.profileId || `user_${Date.now()}`,
         ownerId: currentUserId || `guest_${Date.now()}`,
         name: payload.name,
         handle,
@@ -979,17 +1041,32 @@ export default function App() {
         cellIds: payload.cellIds,
       };
 
+      if (!payload.skipDbSync) {
+        const cellRes = await upsertProfileCells(newProfile, computeExpiresAt(newProfile.daysLeft));
+        if (!cellRes.ok) {
+          const errMsg = cellRes.error || 'Не удалось сохранить соту в Supabase';
+          setDbStatus({ ok: false, message: `DB Error: ${errMsg}` });
+          showToast(`Ошибка Supabase: ${errMsg}`);
+          return;
+        }
+        if (isTrial && telegramUser) {
+          const userRes = await markUserFreeTrialUsed(telegramUser.id);
+          if (!userRes.ok) {
+            showToast(`Ошибка профиля: ${userRes.error}`);
+          }
+        }
+        if (!isTrial && payload.orderId) {
+          void markOrderPaid(payload.orderId);
+        }
+      }
+
+      setDbStatus({ ok: true, message: 'DB: Supabase OK' });
       setProfiles((prev) => [...prev, newProfile]);
       if (isTrial && telegramUser) {
         setUsedTrialTelegramIds((prev) =>
           prev.includes(telegramUser.id) ? prev : [...prev, telegramUser.id]
         );
-        void markUserFreeTrialUsed(telegramUser.id);
       }
-      if (!isTrial && payload.orderId) {
-        void markOrderPaid(payload.orderId);
-      }
-      void upsertProfileCells(newProfile, computeExpiresAt(newProfile.daysLeft));
 
       setSheetOpen(false);
       setMultiSelectMode(false);
@@ -1009,21 +1086,26 @@ export default function App() {
 
   const handleRefreshCells = useCallback(async () => {
     const cellsRes = await fetchActiveCells();
-    if (!cellsRes.error && cellsRes.profiles.length > 0) {
-      const hasFounderInDb = cellsRes.profiles.some((p) => p.isFounder || p.cellIds.includes(0));
-      const founderSeed = initialProfiles.find((p) => p.isFounder);
-      const merged =
-        !hasFounderInDb && founderSeed
-          ? [founderSeed, ...cellsRes.profiles]
-          : cellsRes.profiles;
-      setProfiles(merged);
-      return merged;
+    if (cellsRes.error) {
+      setDbStatus({
+        ok: false,
+        message: `DB Error: ${extractSupabaseErrorMessage(cellsRes.error)}`,
+      });
+      return profiles;
     }
-    return profiles;
+    setDbStatus({ ok: true, message: 'DB: Supabase OK' });
+    const hasFounderInDb = cellsRes.profiles.some((p) => p.isFounder || p.cellIds.includes(0));
+    const founderSeed = initialProfiles.find((p) => p.isFounder);
+    const merged =
+      !hasFounderInDb && founderSeed
+        ? [founderSeed, ...cellsRes.profiles]
+        : cellsRes.profiles;
+    setProfiles(merged);
+    return merged;
   }, [initialProfiles, profiles]);
 
   const handleToggleLike = useCallback(
-    (profileId: string) => {
+    async (profileId: string) => {
       const target = profiles.find((p) => p.id === profileId);
       if (!target) return;
       const nextLiked = !target.likedByMe;
@@ -1034,17 +1116,31 @@ export default function App() {
         )
       );
       if (target.cellIds.length > 0) {
-        void updateCellsByIds(target.cellIds, { likes: nextLikes });
+        const res = await updateCellsByIds(target.cellIds, { likes: nextLikes });
+        if (!res.ok) {
+          showToast(`Ошибка Supabase: ${res.error}`);
+        }
       }
     },
-    [profiles]
+    [profiles, showToast]
   );
 
   const handleUpdateProfilePhoto = useCallback(
-    (profileId: string, photoUrl: string) => {
+    async (profileId: string, photoUrl: string) => {
       const target = profiles.find((p) => p.id === profileId);
       if (!target) return;
       const isCluster = target.cellIds.length > 1;
+      if (target.cellIds.length > 0) {
+        const res = await updateCellsByIds(target.cellIds, {
+          avatar_url: photoUrl,
+          cluster_photo_url: isCluster ? photoUrl : null,
+          moderation_status: 'pending',
+        });
+        if (!res.ok) {
+          showToast(`Ошибка Supabase: ${res.error}`);
+          return;
+        }
+      }
       setProfiles((prev) =>
         prev.map((p) =>
           p.id === profileId
@@ -1057,23 +1153,36 @@ export default function App() {
             : p
         )
       );
-      if (target.cellIds.length > 0) {
-        void updateCellsByIds(target.cellIds, {
-          avatar_url: photoUrl,
-          cluster_photo_url: isCluster ? photoUrl : null,
-          moderation_status: 'pending',
-        });
-      }
     },
-    [profiles]
+    [profiles, showToast]
   );
 
   const handleEditProfile = useCallback(
-    (profileId: string, payload: EditProfilePayload) => {
+    async (profileId: string, payload: EditProfilePayload) => {
       const target = profiles.find((p) => p.id === profileId);
       if (!target) return;
       const { handle, url } = normalizeTelegramUrl(payload.handle);
       const isCluster = target.cellIds.length > 1;
+      if (target.cellIds.length > 0) {
+        const res = await updateCellsByIds(target.cellIds, {
+          name: payload.name,
+          handle,
+          telegram_url: url,
+          category: payload.category,
+          description: payload.description,
+          ...(payload.photoUrl !== undefined
+            ? {
+                avatar_url: payload.photoUrl,
+                cluster_photo_url: isCluster ? payload.photoUrl : null,
+              }
+            : {}),
+          moderation_status: 'pending',
+        });
+        if (!res.ok) {
+          showToast(`Ошибка Supabase: ${res.error}`);
+          return;
+        }
+      }
       setProfiles((prev) =>
         prev.map((p) =>
           p.id === profileId
@@ -1095,28 +1204,12 @@ export default function App() {
             : p
         )
       );
-      if (target.cellIds.length > 0) {
-        void updateCellsByIds(target.cellIds, {
-          name: payload.name,
-          handle,
-          telegram_url: url,
-          category: payload.category,
-          description: payload.description,
-          ...(payload.photoUrl !== undefined
-            ? {
-                avatar_url: payload.photoUrl,
-                cluster_photo_url: isCluster ? payload.photoUrl : null,
-              }
-            : {}),
-          moderation_status: 'pending',
-        });
-      }
       showToast(t.toasts.changesSaved);
     },
     [profiles, showToast, t.toasts.changesSaved]
   );
 
-  const handleSimulateReferral = useCallback(() => {
+  const handleSimulateReferral = useCallback(async () => {
     if (!currentUserId) {
       setLoginModalOpen(true);
       showToast(t.toasts.loginFirstReferral);
@@ -1149,13 +1242,17 @@ export default function App() {
     }
 
     if (updatedById.size > 0) {
-      setProfiles((prev) => prev.map((p) => updatedById.get(p.id) ?? p));
       for (const updated of updatedById.values()) {
-        void updateCellsByIds(updated.cellIds, {
+        const res = await updateCellsByIds(updated.cellIds, {
           expires_at: computeExpiresAt(updated.daysLeft),
           bonus_days_applied: updated.bonusDaysApplied ?? 0,
         });
+        if (!res.ok) {
+          showToast(`Ошибка Supabase: ${res.error}`);
+          return;
+        }
       }
+      setProfiles((prev) => prev.map((p) => updatedById.get(p.id) ?? p));
       showToast(t.toasts.referralAdded(CITY_CONFIG.REFERRAL_BONUS_DAYS));
     } else if (capped) {
       showToast(t.toasts.referralLimitReached(CITY_CONFIG.MAX_REFERRAL_BONUS_DAYS));
@@ -1171,11 +1268,17 @@ export default function App() {
     };
     setTelegramUser(user);
     setLoginModalOpen(false);
-    void syncUserLogin(user).then(({ freeTrialUsed }) => {
-      if (freeTrialUsed) {
+    void syncUserLogin(user).then(({ freeTrialUsed, error }) => {
+      if (error) {
+        setDbStatus({ ok: false, message: `DB Error: ${error}` });
+        showToast(`Ошибка Supabase: ${error}`);
+      }
+      if (freeTrialUsed === true) {
         setUsedTrialTelegramIds((prev) =>
           prev.includes(user.id) ? prev : [...prev, user.id]
         );
+      } else if (freeTrialUsed === false) {
+        setUsedTrialTelegramIds((prev) => prev.filter((id) => id !== user.id));
       }
     });
     showToast(t.toasts.loggedInAs(user.username));
@@ -1384,12 +1487,18 @@ export default function App() {
               }}
               className="relative min-h-[32px] sm:min-h-[34px] pl-1 pr-2 rounded-xl bg-white/[0.06] hover:bg-white/10 border border-white/10 flex items-center gap-1 text-[11px] sm:text-xs shrink-0 max-w-[82px] sm:max-w-[165px]"
             >
-              <img
-                src={telegramUser.avatarUrl}
-                alt={telegramUser.username}
-                referrerPolicy="no-referrer"
-                className="w-5 h-5 rounded-full object-cover shrink-0"
-              />
+              {telegramUser.avatarUrl?.trim() ? (
+                <img
+                  src={telegramUser.avatarUrl}
+                  alt={telegramUser.username}
+                  referrerPolicy="no-referrer"
+                  className="w-5 h-5 rounded-full object-cover shrink-0"
+                />
+              ) : (
+                <span className="w-5 h-5 rounded-full bg-[#2AABEE] text-white text-[10px] font-bold flex items-center justify-center shrink-0">
+                  {(telegramUser.firstName || telegramUser.username || 'T').charAt(0).toUpperCase()}
+                </span>
+              )}
               <span className="font-semibold text-slate-100 truncate">@{telegramUser.username}</span>
               {myPrimaryCellId !== null && (
                 <span
@@ -1498,7 +1607,7 @@ export default function App() {
                       className="w-full px-2.5 py-2 rounded-xl bg-white/[0.03] hover:bg-white/[0.08] border border-white/[0.06] flex items-center justify-between gap-2.5 text-left transition-colors"
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
-                        {item.avatarUrl ? (
+                        {item.avatarUrl?.trim() ? (
                           hidePendingPhotosOnMap && item.moderationStatus === 'pending' ? (
                             <span className="w-8 h-8 rounded-lg bg-[#182032] border border-amber-400/35 shrink-0 flex items-center justify-center text-amber-300">
                               <Clock className="w-3.5 h-3.5" />
@@ -1624,15 +1733,27 @@ export default function App() {
             aria-modal="true"
             className="relative w-full sm:max-w-lg max-h-[88dvh] bg-[#131824] border-t sm:border border-white/15 rounded-t-3xl sm:rounded-3xl flex flex-col shadow-2xl overflow-hidden"
           >
-            <div className="flex items-center justify-between px-5 py-3.5 border-b border-white/10 shrink-0">
-              <div className="flex items-center gap-2">
+            <div className="flex items-center justify-between gap-2 px-5 py-3.5 border-b border-white/10 shrink-0">
+              <div className="flex items-center gap-2 min-w-0 flex-wrap">
                 <ShieldCheck className="w-4 h-4 text-amber-400 shrink-0" />
-                <h2 className="text-sm font-bold text-white">{t.adminPanel.title}</h2>
+                <h2 className="text-sm font-bold text-white shrink-0">{t.adminPanel.title}</h2>
+                {dbStatus && (
+                  <span
+                    title={dbStatus.message}
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-mono-num font-semibold border truncate max-w-[220px] ${
+                      dbStatus.ok
+                        ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
+                        : 'bg-rose-500/15 border-rose-500/40 text-rose-300'
+                    }`}
+                  >
+                    {dbStatus.message}
+                  </span>
+                )}
               </div>
               <button
                 type="button"
                 onClick={() => setAdminOpen(false)}
-                className="w-9 h-9 -mr-1 rounded-full flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/10"
+                className="w-9 h-9 -mr-1 rounded-full flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/10 shrink-0"
                 aria-label={t.adminPanel.close}
               >
                 <X className="w-5 h-5" />
@@ -1740,10 +1861,17 @@ export default function App() {
                   <input
                     type="checkbox"
                     checked={hidePendingPhotosOnMap}
-                    onChange={(e) => {
+                    onChange={async (e) => {
                       const nextVal = e.target.checked;
+                      const res = await updateCitySettings({ hide_unapproved_photos: nextVal });
+                      if (!res.ok) {
+                        const errMsg = res.error || 'Не удалось обновить настройку в Supabase';
+                        setDbStatus({ ok: false, message: `DB Error: ${errMsg}` });
+                        showToast(`Ошибка Supabase: ${errMsg}`);
+                        return;
+                      }
+                      setDbStatus({ ok: true, message: 'DB: Supabase OK' });
                       setHidePendingPhotosOnMap(nextVal);
-                      void updateCitySettings({ hide_unapproved_photos: nextVal });
                     }}
                     className="accent-amber-400 w-4 h-4 shrink-0"
                   />
@@ -1763,7 +1891,7 @@ export default function App() {
                           className="p-3 rounded-xl bg-[#131824] border border-white/10 space-y-2.5"
                         >
                           <div className="flex items-start gap-3">
-                            {imgSrc ? (
+                            {imgSrc?.trim() ? (
                               <img
                                 src={imgSrc}
                                 alt={item.name}
@@ -1845,11 +1973,17 @@ export default function App() {
                 </h3>
 
                 <div className="flex items-center gap-3">
-                  <img
-                    src={founderPhoto}
-                    alt="#0"
-                    className="w-12 h-12 rounded-xl object-cover border border-amber-400/40 shrink-0"
-                  />
+                  {founderPhoto?.trim() ? (
+                    <img
+                      src={founderPhoto}
+                      alt="#0"
+                      className="w-12 h-12 rounded-xl object-cover border border-amber-400/40 shrink-0"
+                    />
+                  ) : (
+                    <div className="w-12 h-12 rounded-xl bg-amber-500/15 border border-amber-400/40 flex items-center justify-center font-mono-num text-xs font-bold text-amber-300 shrink-0">
+                      #0
+                    </div>
+                  )}
                   <input
                     ref={founderFileInputRef}
                     type="file"
@@ -2248,12 +2382,18 @@ export default function App() {
             {telegramUser ? (
               <div className="space-y-4">
                 <div className="flex items-center gap-3 p-3.5 rounded-2xl bg-[#090B10] border border-white/10">
-                  <img
-                    src={telegramUser.avatarUrl}
-                    alt={telegramUser.username}
-                    referrerPolicy="no-referrer"
-                    className="w-12 h-12 rounded-full object-cover shrink-0"
-                  />
+                  {telegramUser.avatarUrl?.trim() ? (
+                    <img
+                      src={telegramUser.avatarUrl}
+                      alt={telegramUser.username}
+                      referrerPolicy="no-referrer"
+                      className="w-12 h-12 rounded-full object-cover shrink-0"
+                    />
+                  ) : (
+                    <div className="w-12 h-12 rounded-full bg-[#2AABEE] text-white text-base font-bold flex items-center justify-center shrink-0">
+                      {(telegramUser.firstName || telegramUser.username || 'T').charAt(0).toUpperCase()}
+                    </div>
+                  )}
                   <div className="min-w-0">
                     <p className="text-sm font-bold text-white truncate">@{telegramUser.username}</p>
                     <p className="text-xs text-slate-400 font-mono-num">ID: {telegramUser.id}</p>
