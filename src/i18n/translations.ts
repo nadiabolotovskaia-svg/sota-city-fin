@@ -79,6 +79,21 @@ export interface Translations {
     offerTitle: string;
     offerBody: string;
     offerFooter: string;
+    tabRules: string;
+    tabOffer: string;
+    tabPrivacy: string;
+    footerOfferLink: string;
+    footerPrivacyLink: string;
+    offer1: string;
+    offer2: string;
+    offer3: string;
+    offer4: string;
+    offer5: string;
+    privacy1: string;
+    privacy2: string;
+    privacy3: string;
+    privacy4: string;
+    privacy5: string;
     gotIt: string;
   };
   adminAuth: {
@@ -160,6 +175,7 @@ export interface Translations {
     founderBadge: string;
     founderLockNote: string;
     openTelegram: string;
+    openLink: string;
     pendingCheckShort: string;
     pendingModerationBadge: string;
     clusterLabel: (count: number) => string;
@@ -274,7 +290,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     categories: {
       Бизнес: 'Бизнес',
       'IT/ИИ': 'IT/ИИ',
-      '18+': '18+',
+      'Закрытые клубы': 'Закрытые клубы',
       Психология: 'Психология',
       Спорт: 'Спорт',
       Авто: 'Авто',
@@ -331,6 +347,31 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       offerBody:
         'Сота Сити — информационный справочник и интерактивная карта нетворкинга. Карточки участников носят справочный характер: описания должны быть нейтральными, без прямых рекламных слоганов и внешних ссылок вне Telegram.',
       offerFooter: 'Исполнитель: Самозанятый [ФИО], ИНН:, Поддержка: @YourSupportBot',
+      tabRules: 'Правила и легенда',
+      tabOffer: 'Публичная оферта',
+      tabPrivacy: 'Политика данных',
+      footerOfferLink: 'Оферта и реквизиты',
+      footerPrivacyLink: 'Политика данных',
+      offer1:
+        '1. Предмет договора: оказание информационных услуг по техническому размещению и отображению информационной карточки (цифровой визитки) Заказчика в интерактивном онлайн-каталоге «Сота Сити» (https://sota-city-fin.pages.dev) сроком на 30 календарных дней.',
+      offer2:
+        '2. Стоимость и порядок оплаты: первичное размещение 1 ячейки на 30 дней — 99 ₽; продление размещения на 30 дней — 150 ₽; ознакомительный период — 0 ₽ на 10 дней (предоставляется однократно на аккаунт). Оплата производится безналичным способом через платёжный сервис ЮKassa.',
+      offer3:
+        '3. Порядок оказания услуг и возврат: услуга активируется автоматически после поступления оплаты и считается оказанной в полном объёме с момента публикации карточки на карте. Возврат денежных средств осуществляется по обращению в службу поддержки в случае технической неисправности сервиса по вине Исполнителя, препятствующей отображению карточки.',
+      offer4:
+        '4. Правила каталога: сервис носит исключительно справочно-информационный характер; запрещено размещение ссылок и материалов, нарушающих законодательство РФ, а также прямых рекламных призывов и слоганов.',
+      offer5:
+        '5. Реквизиты Исполнителя:\n• Статус: Самозанятый (плательщик налога на профессиональный доход)\n• Исполнитель: Болотов Андрей Валерьевич\n• ИНН: 223203306855\n• Email для обращений: bolotov.andrei@mail.ru\n• Поддержка в Telegram: @sota_city_fin_bot',
+      privacy1:
+        '1. Общие положения: Настоящая Политика обработки персональных данных составлена в соответствии с требованиями Федерального закона от 27.07.2006 № 152-ФЗ «О персональных данных» и определяет порядок обработки персональных данных Оператором (самозанятый Болотов Андрей Валерьевич, ИНН 223203306855, email: bolotov.andrei@mail.ru) в онлайн-каталоге «Сота Сити» (https://sota-city-fin.pages.dev).',
+      privacy2:
+        '2. Состав собираемых данных: Сервис обрабатывает исключительно общедоступные идентификационные данные профиля Telegram пользователя (ID, username, имя профиля), а также материалы информационной карточки, добровольно предоставляемые пользователем (название, категория, описание, аватар/обложка, ссылка на канал). Сервис не собирает и не хранит платёжные реквизиты или банковские карты (оплата производится напрямую через платёжный сервис ЮKassa).',
+      privacy3:
+        '3. Цели обработки: Персональные данные используются исключительно для технического размещения и отображения информационной карточки (цифровой визитки) в каталоге, предотвращения повторного использования 10-дневного ознакомительного периода и оперативной связи с пользователем по вопросам модерации.',
+      privacy4:
+        '4. Хранение и передача: Данные хранятся в защищённой базе данных и не передаются третьим лицам, за исключением случаев, прямо установленных законодательством РФ. Сервис не осуществляет рекламных рассылок и не продаёт данные.',
+      privacy5:
+        '5. Права субъекта данных и контакты:\n• Пользователь вправе в любой момент отозвать согласие на обработку, запросить изменение или полное удаление своих данных из каталога, направив письмо на bolotov.andrei@mail.ru или через бота поддержки @sota_city_fin_bot.\n• Оператор: Болотов Андрей Валерьевич, ИНН: 223203306855.',
       gotIt: 'Понятно',
     },
     adminAuth: {
@@ -388,10 +429,10 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       uploadBtn: 'Загрузить',
       uploadingBtn: 'Загрузка...',
       replaceBtn: 'Заменить',
-      nameLabel: 'Имя или название канала',
+      nameLabel: 'Имя или ник',
       namePlaceholder: 'Например: Венчурный Дайджест',
-      telegramLabel: 'Telegram',
-      telegramPlaceholder: '@username или t.me/...',
+      telegramLabel: 'Ссылка (необязательно)',
+      telegramPlaceholder: '@username, vk.com/... или t.me/...',
       categoryLabel: 'Категория',
       descriptionLabel: 'Короткое описание',
       descriptionPlaceholder: 'О чём ваш канал для аудитории Сота Сити...',
@@ -415,6 +456,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       founderBadge: 'Ячейка основателя #0',
       founderLockNote: 'Центральная сота проекта закреплена за основателем и не продаётся.',
       openTelegram: 'Перейти в Telegram',
+      openLink: 'Перейти по ссылке',
       pendingCheckShort: 'На проверке',
       pendingModerationBadge: 'На модерации',
       clusterLabel: (count) => `Кластер (${count} сот)`,
@@ -503,10 +545,10 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       paymentConfirmed: 'Оплата подтверждена! Ваши соты размещены на карте',
     },
     validation: {
-      nameRequired: 'Введите имя или название',
+      nameRequired: 'Введите имя или ник',
       tgRequired: 'Укажите ссылку на Telegram (@username или https://t.me/...).',
       tgFormat:
-        'Разрешены только ссылки Telegram (https://t.me/..., t.me/... или @username). Внешние ссылки и http:// запрещены.',
+        'Разрешены ссылки на Telegram, ВК, ОК, Дзен, Rutube, YouTube, Twitch, TikTok, Likee, MAX, Авито и Дром.',
       externalUrl: (match) =>
         `В названии и описании запрещены внешние ссылки и домены («${match}»).`,
       profanity:
@@ -550,7 +592,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     categories: {
       Бизнес: 'Business',
       'IT/ИИ': 'IT/AI',
-      '18+': '18+',
+      'Закрытые клубы': 'Private Clubs',
       Психология: 'Psychology',
       Спорт: 'Sports',
       Авто: 'Auto',
@@ -608,6 +650,31 @@ export const TRANSLATIONS: Record<Language, Translations> = {
         'Sota City is an informational directory and interactive networking map. Member cards are informational: descriptions must stay neutral without direct ad slogans or external links outside Telegram.',
       offerFooter:
         'Provider: Self-employed [Full Name], Tax ID (INN):, Support: @YourSupportBot',
+      tabRules: 'Rules & Legend',
+      tabOffer: 'Public Offer',
+      tabPrivacy: 'Privacy Policy',
+      footerOfferLink: 'Offer & Details',
+      footerPrivacyLink: 'Privacy Policy',
+      offer1:
+        '1. Subject of Agreement: Provision of information services for technical placement and display of the Customer digital business card in the interactive online directory "Sota City" (https://sota-city-fin.pages.dev) for a term of 30 calendar days.',
+      offer2:
+        '2. Price and Payment Order: Initial placement of 1 cell for 30 days — 99 ₽; renewal for 30 days — 150 ₽; trial period — 0 ₽ for 10 days (provided once per account). Payment is made via YooKassa payment service.',
+      offer3:
+        '3. Service Provision and Refund: Service activates automatically upon payment and is deemed fully rendered once published on the map. Refunds are issued upon request to support in case of technical failure caused by the Provider preventing card display.',
+      offer4:
+        '4. Directory Rules: The service is purely informational; posting prohibited materials, direct advertising slogans, or unauthorized external links is restricted.',
+      offer5:
+        '5. Provider Details:\n• Status: Self-employed (Professional Income Tax payer)\n• Name: Bolotov Andrei Valerievich\n• Tax ID (INN): 223203306855\n• Support Email: bolotov.andrei@mail.ru\n• Telegram Support: @sota_city_fin_bot',
+      privacy1:
+        '1. General Provisions: This Personal Data Processing Policy complies with Federal Law No. 152-FZ and governs data processing by Operator Andrei Valerievich Bolotov (Tax ID/INN: 223203306855, email: bolotov.andrei@mail.ru) for the "Sota City" directory (https://sota-city-fin.pages.dev).',
+      privacy2:
+        '2. Collected Data: The service processes only public Telegram profile identifiers (ID, username, first name) and user-submitted card information (name, category, description, photo/cover, link). The service does not store payment card or banking details (payments are processed directly by YooKassa).',
+      privacy3:
+        '3. Purpose of Processing: Data is used solely for technical display of directory business cards, preventing duplicate 10-day trial claims, and contacting users regarding moderation.',
+      privacy4:
+        '4. Storage and Sharing: Data is stored securely and is never shared with third parties, except as required by law. No advertising spam or data selling is conducted.',
+      privacy5:
+        '5. Rights & Contacts:\n• Users may withdraw consent or request card deletion anytime via bolotov.andrei@mail.ru or Telegram support @sota_city_fin_bot.\n• Operator: Bolotov Andrei Valerievich, INN: 223203306855.',
       gotIt: 'Got it',
     },
     adminAuth: {
@@ -665,10 +732,10 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       uploadBtn: 'Upload',
       uploadingBtn: 'Uploading...',
       replaceBtn: 'Replace',
-      nameLabel: 'Name or channel title',
+      nameLabel: 'Name or nickname',
       namePlaceholder: 'e.g. Venture Digest',
-      telegramLabel: 'Telegram',
-      telegramPlaceholder: '@username or t.me/...',
+      telegramLabel: 'Link (optional)',
+      telegramPlaceholder: '@username, vk.com/... or t.me/...',
       categoryLabel: 'Category',
       descriptionLabel: 'Short description',
       descriptionPlaceholder: 'What is your channel about for Sota City visitors...',
@@ -692,6 +759,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       founderBadge: 'Founder Cell #0',
       founderLockNote: 'The central project cell is reserved for the founder and is not for sale.',
       openTelegram: 'Open Telegram',
+      openLink: 'Open link',
       pendingCheckShort: 'Pending',
       pendingModerationBadge: 'Pending review',
       clusterLabel: (count) => `Cluster (${count} cells)`,
@@ -773,10 +841,10 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       paymentConfirmed: 'Payment confirmed! Your cells are placed on the map.',
     },
     validation: {
-      nameRequired: 'Please enter a name or title',
+      nameRequired: 'Please enter a name or nickname',
       tgRequired: 'Enter a Telegram link (@username or https://t.me/...).',
       tgFormat:
-        'Only Telegram links are allowed (https://t.me/..., t.me/... or @username). External URLs and http:// are prohibited.',
+        'Allowed links: Telegram, VK, OK, Dzen, Rutube, YouTube, Twitch, TikTok, Likee, MAX, Avito, and Drom.',
       externalUrl: (match) =>
         `External links and domains («${match}») are not allowed in title or description.`,
       profanity: 'Inappropriate language detected. Please edit your text before saving.',

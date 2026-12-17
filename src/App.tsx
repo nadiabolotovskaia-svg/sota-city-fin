@@ -68,12 +68,31 @@ const ADMIN_SESSION_KEY = 'sota_city_admin_session_v1';
 const DEFAULT_MASTER_KEY = 'SOTA-ADMIN-2027';
 
 function normalizeTelegramUrl(rawHandle: string): { handle: string; url: string } {
-  const cleaned = rawHandle.trim().replace(/^https?:\/\/(t\.me|telegram\.me)\//i, '').replace(/^@+/, '');
-  const slug = cleaned.replace(/[^a-zA-Z0-9_]/g, '') || 'sota_channel';
-  return {
-    handle: `@${slug}`,
-    url: `https://t.me/${slug}`,
-  };
+  const trimmed = rawHandle.trim();
+  if (!trimmed) return { handle: '', url: '' };
+  if (trimmed.startsWith('@')) {
+    const slug = trimmed.replace(/^@+/, '');
+    return {
+      handle: `@${slug}`,
+      url: `https://t.me/${slug}`,
+    };
+  }
+  const hasProtocol = /^https?:\/\//i.test(trimmed);
+  const fullUrl = hasProtocol ? trimmed : `https://${trimmed}`;
+  try {
+    const parsed = new URL(fullUrl);
+    const host = parsed.hostname.replace(/^www\./, '');
+    const path = parsed.pathname !== '/' ? parsed.pathname : '';
+    return {
+      handle: `@${host}${path}`.replace(/\/$/, ''),
+      url: fullUrl,
+    };
+  } catch {
+    return {
+      handle: `@${trimmed.replace(/^https?:\/\//i, '')}`,
+      url: fullUrl,
+    };
+  }
 }
 
 function makeTelegramAvatar(letter: string): string {
@@ -267,6 +286,7 @@ export default function App() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [helpOpen, setHelpOpen] = useState(false);
+  const [helpTab, setHelpTab] = useState<'rules' | 'offer' | 'privacy'>('rules');
   const [hidePendingPhotosOnMap, setHidePendingPhotosOnMap] = useState<boolean>(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
@@ -891,7 +911,12 @@ export default function App() {
 
       if (occupant) {
         const isOwnedByMe = Boolean(currentUserId && occupant.ownerId === currentUserId);
-        if (!isOwnedByMe) {
+        const hasLink = Boolean(
+          occupant.telegramUrl &&
+          occupant.telegramUrl.trim() &&
+          occupant.telegramUrl !== 'https://t.me/sota_channel'
+        );
+        if (!isOwnedByMe && hasLink) {
           setHoverInfo(null);
           setSheetOpen(false);
           setSelectedCellId(null);
@@ -1390,6 +1415,7 @@ export default function App() {
               setUnlockedPopoverOpen(false);
               setCategoryDropdownOpen(false);
               setSearchOpen(false);
+              setHelpTab('rules');
               setHelpOpen(true);
             }}
             aria-label={t.header.rulesLabel}
@@ -1993,6 +2019,30 @@ export default function App() {
           onHoverProfile={setHoverInfo}
         />
 
+        {/* Subtle Bottom-Edge Offer & Privacy Policy Links */}
+        <div className="absolute bottom-3 left-3.5 z-20 pointer-events-auto flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => {
+              setHelpTab('offer');
+              setHelpOpen(true);
+            }}
+            className="text-[11px] font-medium text-slate-400 hover:text-amber-400 underline underline-offset-2 transition-colors bg-[#0D1018]/80 backdrop-blur-md px-2.5 py-1 rounded-lg border border-white/10"
+          >
+            {t.helpModal.footerOfferLink}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setHelpTab('privacy');
+              setHelpOpen(true);
+            }}
+            className="text-[11px] font-medium text-slate-400 hover:text-amber-400 underline underline-offset-2 transition-colors bg-[#0D1018]/80 backdrop-blur-md px-2.5 py-1 rounded-lg border border-white/10"
+          >
+            {t.helpModal.footerPrivacyLink}
+          </button>
+        </div>
+
         {/* Floating Red Admin Delete / Moderation Mode Banner */}
         {adminDeleteMode && (
           <div className="absolute top-3 left-3 right-3 z-30 flex justify-center pointer-events-none">
@@ -2290,54 +2340,117 @@ export default function App() {
               </button>
             </div>
 
-            <div className="space-y-3 text-xs text-slate-300 leading-relaxed overflow-y-auto pr-0.5">
-              <div className="p-3.5 rounded-2xl bg-[#090B10] border border-white/10 space-y-2.5">
-                <div className="flex items-start gap-2.5">
-                  <span className="w-2.5 h-2.5 rounded-full bg-amber-400 shrink-0 mt-1" />
-                  <span>
-                    <strong className="text-white">{t.helpModal.coreTitle}</strong>
-                    {t.helpModal.coreDesc}
-                  </span>
-                </div>
-                <div className="flex items-start gap-2.5">
-                  <span className="w-2.5 h-2.5 rounded-full bg-[#22D3EE] shrink-0 mt-1" />
-                  <span>
-                    <strong className="text-white">{t.helpModal.openTitle}</strong>
-                    {t.helpModal.openDesc}
-                  </span>
-                </div>
-                <div className="flex items-start gap-2.5">
-                  <span className="w-2.5 h-2.5 rounded-full bg-slate-500 shrink-0 mt-1" />
-                  <span>
-                    <strong className="text-white">{t.helpModal.fogTitle}</strong>
-                    {t.helpModal.fogDesc}
-                  </span>
-                </div>
-              </div>
-
-              <div className="p-3.5 rounded-2xl bg-white/[0.04] border border-white/10 space-y-1.5">
-                <p className="font-semibold text-white">{t.helpModal.termsTitle}</p>
-                <p className="text-slate-400">
-                  {t.helpModal.termsLine1Pre}
-                  <strong className="text-amber-300">{t.helpModal.termsLine1Price}</strong>
-                  {t.helpModal.termsLine1Mid}
-                  <strong className="text-slate-200">{t.helpModal.termsLine1Renew}</strong>.
-                </p>
-                <p className="text-slate-400">
-                  {t.helpModal.termsLine2Pre}
-                  <strong className="text-emerald-300">{t.helpModal.termsLine2Bonus}</strong>
-                  {t.helpModal.termsLine2Post}
-                </p>
-              </div>
-
-              <div className="p-3.5 rounded-2xl bg-[#090B10] border border-white/10 space-y-1.5">
-                <p className="font-semibold text-white">{t.helpModal.offerTitle}</p>
-                <p className="text-slate-400">{t.helpModal.offerBody}</p>
-                <p className="text-[11px] text-slate-500 pt-1.5 border-t border-white/10 leading-relaxed">
-                  {t.helpModal.offerFooter}
-                </p>
-              </div>
+            {/* Tab Switcher */}
+            <div className="flex items-center gap-1 bg-[#090B10] p-1 rounded-xl border border-white/10 shrink-0">
+              <button
+                type="button"
+                onClick={() => setHelpTab('rules')}
+                className={`flex-1 min-h-[36px] px-2 rounded-lg text-xs font-semibold transition-colors truncate ${
+                  helpTab === 'rules' ? 'bg-amber-500 text-slate-950 font-bold shadow' : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                {t.helpModal.tabRules}
+              </button>
+              <button
+                type="button"
+                onClick={() => setHelpTab('offer')}
+                className={`flex-1 min-h-[36px] px-2 rounded-lg text-xs font-semibold transition-colors truncate ${
+                  helpTab === 'offer' ? 'bg-amber-500 text-slate-950 font-bold shadow' : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                {t.helpModal.tabOffer}
+              </button>
+              <button
+                type="button"
+                onClick={() => setHelpTab('privacy')}
+                className={`flex-1 min-h-[36px] px-2 rounded-lg text-xs font-semibold transition-colors truncate ${
+                  helpTab === 'privacy' ? 'bg-amber-500 text-slate-950 font-bold shadow' : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                {t.helpModal.tabPrivacy}
+              </button>
             </div>
+
+            {helpTab === 'rules' && (
+              <div className="space-y-3 text-xs text-slate-300 leading-relaxed overflow-y-auto pr-0.5">
+                <div className="p-3.5 rounded-2xl bg-[#090B10] border border-white/10 space-y-2.5">
+                  <div className="flex items-start gap-2.5">
+                    <span className="w-2.5 h-2.5 rounded-full bg-amber-400 shrink-0 mt-1" />
+                    <span>
+                      <strong className="text-white">{t.helpModal.coreTitle}</strong>
+                      {t.helpModal.coreDesc}
+                    </span>
+                  </div>
+                  <div className="flex items-start gap-2.5">
+                    <span className="w-2.5 h-2.5 rounded-full bg-[#22D3EE] shrink-0 mt-1" />
+                    <span>
+                      <strong className="text-white">{t.helpModal.openTitle}</strong>
+                      {t.helpModal.openDesc}
+                    </span>
+                  </div>
+                  <div className="flex items-start gap-2.5">
+                    <span className="w-2.5 h-2.5 rounded-full bg-slate-500 shrink-0 mt-1" />
+                    <span>
+                      <strong className="text-white">{t.helpModal.fogTitle}</strong>
+                      {t.helpModal.fogDesc}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="p-3.5 rounded-2xl bg-white/[0.04] border border-white/10 space-y-1.5">
+                  <p className="font-semibold text-white">{t.helpModal.termsTitle}</p>
+                  <p className="text-slate-400">
+                    {t.helpModal.termsLine1Pre}
+                    <strong className="text-amber-300">{t.helpModal.termsLine1Price}</strong>
+                    {t.helpModal.termsLine1Mid}
+                    <strong className="text-slate-200">{t.helpModal.termsLine1Renew}</strong>.
+                  </p>
+                  <p className="text-slate-400">
+                    {t.helpModal.termsLine2Pre}
+                    <strong className="text-emerald-300">{t.helpModal.termsLine2Bonus}</strong>
+                    {t.helpModal.termsLine2Post}
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {helpTab === 'offer' && (
+              <div className="space-y-2.5 text-xs text-slate-300 leading-relaxed overflow-y-auto pr-0.5">
+                <div className="p-4 rounded-2xl bg-[#090B10] border border-white/10 space-y-3 font-mono-num text-[11px]">
+                  <p className="text-white font-sans font-bold text-xs pb-1 border-b border-white/10">
+                    {lang === 'ru'
+                      ? 'Публичная оферта и реквизиты (Самозанятый НПД)'
+                      : 'Public Offer & Details (Self-employed)'}
+                  </p>
+                  <p className="text-slate-300 leading-relaxed font-sans">{t.helpModal.offer1}</p>
+                  <p className="text-slate-300 leading-relaxed font-sans">{t.helpModal.offer2}</p>
+                  <p className="text-slate-300 leading-relaxed font-sans">{t.helpModal.offer3}</p>
+                  <p className="text-slate-300 leading-relaxed font-sans">{t.helpModal.offer4}</p>
+                  <div className="pt-2 border-t border-white/10 space-y-1 text-slate-300 font-sans whitespace-pre-line">
+                    <p className="leading-relaxed">{t.helpModal.offer5}</p>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {helpTab === 'privacy' && (
+              <div className="space-y-2.5 text-xs text-slate-300 leading-relaxed overflow-y-auto pr-0.5">
+                <div className="p-4 rounded-2xl bg-[#090B10] border border-white/10 space-y-3 font-mono-num text-[11px]">
+                  <p className="text-white font-sans font-bold text-xs pb-1 border-b border-white/10">
+                    {lang === 'ru'
+                      ? 'Политика обработки персональных данных (152-ФЗ)'
+                      : 'Personal Data Processing Policy (152-FZ)'}
+                  </p>
+                  <p className="text-slate-300 leading-relaxed font-sans">{t.helpModal.privacy1}</p>
+                  <p className="text-slate-300 leading-relaxed font-sans">{t.helpModal.privacy2}</p>
+                  <p className="text-slate-300 leading-relaxed font-sans">{t.helpModal.privacy3}</p>
+                  <p className="text-slate-300 leading-relaxed font-sans">{t.helpModal.privacy4}</p>
+                  <div className="pt-2 border-t border-white/10 space-y-1 text-slate-300 font-sans whitespace-pre-line">
+                    <p className="leading-relaxed">{t.helpModal.privacy5}</p>
+                  </div>
+                </div>
+              </div>
+            )}
 
             <button
               type="button"

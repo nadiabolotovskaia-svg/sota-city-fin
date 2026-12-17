@@ -26,11 +26,42 @@ const PROFANITY_PATTERNS: ReadonlyArray<RegExp> = [
   /(?:^|[^a-z])(?:fuck|shit|bitch|whore|cunt|faggot|nigger)(?:$|[^a-z])/i,
 ];
 
-const EXTERNAL_URL_RE =
-  /(?:http:\/\/|www\.|https:\/\/(?!t\.me\/)|[a-z0-9-]{2,}\.(?:ru|com|net|org|io|rf|рф|tv|gg|xyz|info|biz|club|pro|su|ua|kz|by)(?:\/|$|\s)|instagram|youtube|youtu\.be|tiktok|vk\.com)/i;
+const ALLOWED_PLATFORM_DOMAINS = [
+  't.me',
+  'telegram.me',
+  'vk.com',
+  'vk.ru',
+  'ok.ru',
+  'dzen.ru',
+  'zen.yandex.ru',
+  'rutube.ru',
+  'youtube.com',
+  'youtu.be',
+  'twitch.tv',
+  'tiktok.com',
+  'likee.video',
+  'max.ru',
+  'avito.ru',
+  'drom.ru',
+];
 
-const TELEGRAM_LINK_RE =
-  /^(?:@[a-zA-Z0-9_]{3,32}|(?:https:\/\/)?t\.me\/(?:\+[a-zA-Z0-9_-]{6,32}|[a-zA-Z0-9_]{3,32})\/?)$/;
+function isValidPlatformLink(link: string): boolean {
+  const trimmed = link.trim();
+  if (!trimmed) return true;
+  if (trimmed.startsWith('@')) {
+    return /^[a-zA-Z0-9_]{3,32}$/.test(trimmed.slice(1));
+  }
+  try {
+    const fullUrl = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+    const parsed = new URL(fullUrl);
+    const hostname = parsed.hostname.toLowerCase().replace(/^www\./, '');
+    return ALLOWED_PLATFORM_DOMAINS.some(
+      (dom) => hostname === dom || hostname.endsWith(`.${dom}`)
+    );
+  } catch {
+    return false;
+  }
+}
 
 export function validateCellContent(
   title: string,
@@ -47,11 +78,7 @@ export function validateCellContent(
     return { ok: false, error: v.nameRequired };
   }
 
-  if (!cleanLink) {
-    return { ok: false, error: v.tgRequired };
-  }
-
-  if (!TELEGRAM_LINK_RE.test(cleanLink)) {
+  if (cleanLink && !isValidPlatformLink(cleanLink)) {
     return {
       ok: false,
       error: v.tgFormat,
@@ -59,14 +86,6 @@ export function validateCellContent(
   }
 
   const combinedText = `${cleanTitle} ${cleanDesc}`;
-
-  const extMatch = combinedText.match(EXTERNAL_URL_RE);
-  if (extMatch) {
-    return {
-      ok: false,
-      error: v.externalUrl(extMatch[0].trim()),
-    };
-  }
 
   for (const profRe of PROFANITY_PATTERNS) {
     const m = combinedText.match(profRe);

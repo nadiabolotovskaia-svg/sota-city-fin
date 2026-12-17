@@ -25,7 +25,7 @@ export interface TelegramUser {
 export const CATEGORIES = [
   'Бизнес',
   'IT/ИИ',
-  '18+',
+  'Закрытые клубы',
   'Психология',
   'Спорт',
   'Авто',
@@ -40,7 +40,7 @@ export type Category = (typeof CATEGORIES)[number];
 export const CATEGORY_ACCENTS: Record<Category, string> = {
   'Бизнес': '#F5A623',
   'IT/ИИ': '#38BDF8',
-  '18+': '#F43F5E',
+  'Закрытые клубы': '#F43F5E',
   'Психология': '#A78BFA',
   'Спорт': '#34D399',
   'Авто': '#94A3B8',
@@ -243,11 +243,11 @@ export const DEMO_PROFILE_SEEDS: DemoProfileSeed[] = [
   {
     id: 'demo_adult_1',
     ownerId: 'user_adult_1',
-    name: 'Вечерний Бархат 18+',
+    name: 'Вечерний Бархат',
     handle: '@velvet_afterdark',
     telegramUrl: 'https://t.me/velvet_afterdark',
-    category: '18+',
-    description: 'Эстетика ночной жизни, закрытые вечеринки для взрослых, парфюмерия и культура приватных клубов.',
+    category: 'Закрытые клубы',
+    description: 'Эстетика ночной жизни, закрытые вечеринки, парфюмерия и культура приватных клубов.',
     avatarUrl: makeMonogramSvg('ВБ', '#2D141E', '#F43F5E'),
     daysLeft: 25,
     likes: 205,

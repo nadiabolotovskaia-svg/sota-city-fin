@@ -379,7 +379,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
         photoUrl: pendingOrder.payload.photoUrl,
       });
 
-      const res = await fetch('https://old-cloud-d04e.bolotov-andrei.workers.dev/create-payment', {
+      const res = await fetch('/api/create-payment', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -511,10 +511,11 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
           </div>
           <div>
             <label className="block text-xs font-medium text-slate-400 mb-1">
-              {t.sheet.categoryLabel}
+              {t.sheet.categoryLabel} <span className="text-rose-400">*</span>
             </label>
             <select
               value={category}
+              required
               onChange={(e) => setCategory(e.target.value as Category)}
               className="w-full min-h-[44px] px-3 rounded-xl bg-[#090B10] border border-white/10 text-sm text-slate-100 focus:outline-none focus:border-amber-400/70"
             >
@@ -804,7 +805,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
                     </div>
                     <div>
                       <label className="block text-xs font-medium text-slate-400 mb-1">
-                        {t.sheet.categoryLabel}
+                        {t.sheet.categoryLabel} <span className="text-rose-400">*</span>
                       </label>
                       <select
                         value={editCategory}
@@ -989,15 +990,32 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
                 </div>
               )}
 
-              <a
-                href={profile.telegramUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="w-full min-h-[48px] rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm flex items-center justify-center gap-2 active:scale-[0.98] transition-transform"
-              >
-                <span>{t.sheet.openTelegram}</span>
-                <ExternalLink className="w-4 h-4" />
-              </a>
+              {Boolean(
+                profile.telegramUrl &&
+                profile.telegramUrl.trim() &&
+                profile.telegramUrl !== '#' &&
+                profile.telegramUrl !== 'https://t.me/sota_channel'
+              ) && (
+                <a
+                  href={
+                    /^https?:\/\//i.test(profile.telegramUrl)
+                      ? profile.telegramUrl
+                      : `https://${profile.telegramUrl.replace(/^@/, 't.me/')}`
+                  }
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full min-h-[48px] rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm flex items-center justify-center gap-2 active:scale-[0.98] transition-transform"
+                >
+                  <span>
+                    {profile.telegramUrl.includes('t.me') ||
+                    profile.telegramUrl.includes('telegram') ||
+                    profile.telegramUrl.startsWith('@')
+                      ? t.sheet.openTelegram
+                      : t.sheet.openLink}
+                  </span>
+                  <ExternalLink className="w-4 h-4" />
+                </a>
+              )}
             </div>
             )
           )}
