@@ -28,9 +28,8 @@ import { validateCellContent, validateImageFile } from '../utils/moderation';
 import { Language, TRANSLATIONS } from '../i18n/translations';
 import {
   checkOrderStatus,
-  createPendingOrder,
   fetchActiveCells,
-  syncUserLogin,
+  supabase,
   uploadCellImage,
 } from '../lib/supabase';
 
@@ -246,6 +245,11 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
       );
 
       if (isPaidInDb || cellOccupied) {
+        try {
+          localStorage.removeItem('sota_pending_order');
+        } catch {
+          // Ignore storage errors
+        }
         onToast(t.toasts.paymentConfirmed);
         resetForm();
         onClose();
@@ -397,42 +401,88 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
       return;
     }
 
+    if (!telegramUser) {
+      setValidationError(t.sheet.loginRequiredForPaid);
+      onRequireLogin();
+      onToast(t.sheet.loginRequiredForPaid);
+      return;
+    }
+
     // Paid placement via Tribute
     const orderId = generateOrderId();
     const totalRub = targetIds.length * CITY_CONFIG.FIRST_MONTH_PRICE_RUB;
-    setSubmittingOrder(true);
+    const orderPayload: ClaimPayload & { telegramUserId: string } = {
+      ...payload,
+      orderId,
+      telegramUserId: telegramUser.id,
+    };
+
     try {
-      if (telegramUser) {
-        await syncUserLogin(telegramUser);
+      localStorage.setItem(
+        'sota_pending_order',
+        JSON.stringify({
+          order_id: orderId,
+          user_id: telegramUser.id,
+          cell_ids: targetIds,
+          amount_rub: totalRub,
+          payload: orderPayload,
+          status: 'pending',
+          created_at: new Date().toISOString(),
+        })
+      );
+    } catch {
+      // Ignore storage quota errors
+    }
+
+    setSubmittingOrder(true);
+    setValidationError(null);
+    try {
+      // 1. Always upsert logged-in user into `users` first so `user_id` FK never fails
+      const { error: userUpsertError } = await supabase
+        .from('users')
+        .upsert(
+          {
+            telegram_id: telegramUser.id,
+            username: telegramUser.username || '',
+            first_name: telegramUser.firstName || 'Резидент',
+          },
+          { onConflict: 'telegram_id' }
+        );
+
+      if (userUpsertError) {
+        const msg = `Ошибка профиля (${userUpsertError.code || 'users'}): ${userUpsertError.message}`;
+        setValidationError(msg);
+        onToast(msg);
+        return;
       }
 
-      await createPendingOrder({
-        orderId,
-        telegramId: telegramUser?.id ?? null,
-        userId: telegramUser?.id ?? null,
-        cellIds: targetIds,
-        amountRub: totalRub,
-        channelName: trimmedName,
-        handle: handle.trim(),
-        category,
-        description: finalDesc,
-        photoUrl: uploadedPhoto || undefined,
-        payload: {
-          ...payload,
-          orderId,
-          telegramUserId: telegramUser?.id ?? null,
-        },
+      // 2. Insert pending order into `orders`
+      const { error: orderInsertError } = await supabase.from('orders').insert({
+        order_id: orderId,
+        user_id: telegramUser.id,
+        cell_ids: targetIds,
+        amount_rub: totalRub,
+        payload: orderPayload,
+        status: 'pending',
       });
+
+      if (orderInsertError) {
+        const msg = `Ошибка заказа (${orderInsertError.code || 'orders'}): ${orderInsertError.message}`;
+        setValidationError(msg);
+        onToast(msg);
+        return;
+      }
 
       setPendingOrder({
         orderId,
         totalRub,
-        payload: { ...payload, orderId },
+        payload: orderPayload,
         confirmedByBot: false,
       });
     } catch (err: any) {
-      console.warn('Error creating pending order:', err);
-      onToast(err?.message || 'Ошибка создания счёта');
+      const msg = err?.message || 'Неизвестная ошибка при создании заказа';
+      setValidationError(msg);
+      onToast(msg);
     } finally {
       setSubmittingOrder(false);
     }
@@ -698,6 +748,10 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
             <strong className="text-white font-semibold">{hintParts.oneTime}</strong>
             {hintParts.post}
           </div>
+
+          <p className="text-[11px] text-center text-slate-400 leading-relaxed px-1">
+            {t.sheet.commissionNotice}
+          </p>
 
           {/* Secondary Button: Check Status */}
           <button
@@ -1142,6 +1196,9 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
                     CITY_CONFIG.RENEWAL_PRICE_RUB
                   )}
                 </p>
+                <p className="text-[11px] text-center text-slate-400/90 leading-relaxed">
+                  {t.sheet.commissionNotice}
+                </p>
               </div>
             </div>
           )}
@@ -1192,6 +1249,9 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
                 )}
                 <p className="text-[11px] text-center text-slate-400">
                   {t.sheet.renewalHint(CITY_CONFIG.RENEWAL_PRICE_RUB)}
+                </p>
+                <p className="text-[11px] text-center text-slate-400/90 leading-relaxed">
+                  {t.sheet.commissionNotice}
                 </p>
               </div>
             </div>
@@ -1257,6 +1317,9 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
                 <p className="text-[11px] text-center text-slate-400">
                   {t.sheet.unlockedHint(CITY_CONFIG.RENEWAL_PRICE_RUB)}
                 </p>
+                <p className="text-[11px] text-center text-slate-400/90 leading-relaxed">
+                  {t.sheet.commissionNotice}
+                </p>
               </div>
             </div>
           )}
@@ -1310,6 +1373,9 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
                 )}
                 <p className="text-[11px] text-center text-slate-400">
                   {t.sheet.renewalHint(CITY_CONFIG.RENEWAL_PRICE_RUB)}
+                </p>
+                <p className="text-[11px] text-center text-slate-400/90 leading-relaxed">
+                  {t.sheet.commissionNotice}
                 </p>
               </div>
             </div>

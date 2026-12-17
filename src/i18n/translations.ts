@@ -186,6 +186,7 @@ export interface Translations {
     checkStatusBtn: string;
     checkingStatus: string;
     paymentPendingHint: string;
+    commissionNotice: string;
     loginRequiredForPaid: string;
     loginBtn: string;
     creatingInvoice: string;
@@ -373,7 +374,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       offer1:
         '1. Предмет договора: оказание информационных услуг по техническому размещению и отображению информационной карточки (цифровой визитки) Заказчика в интерактивном онлайн-каталоге «Сота Сити» (https://sota-city-fin.pages.dev) сроком на 30 календарных дней.',
       offer2:
-        '2. Стоимость и порядок оплаты: первичное размещение 1 ячейки на 30 дней — 100 ₽; продление размещения на 30 дней — 150 ₽; ознакомительный период — 0 ₽ на 10 дней (предоставляется однократно на аккаунт). Оплата производится безналичным способом через платёжный сервис Tribute (https://web.tribute.tg).',
+        '2. Стоимость и порядок оплаты: первичное размещение 1 ячейки на 30 дней — 100 ₽; продление размещения на 30 дней — 150 ₽; ознакомительный период — 0 ₽ на 10 дней (предоставляется однократно на аккаунт). Оплата производится безналичным способом через платёжный сервис Tribute (https://web.tribute.tg). При проведении платежа платёжным сервисом или банком Пользователя может взиматься дополнительная комиссия согласно их тарифам.',
       offer3:
         '3. Порядок оказания услуг и возврат: услуга активируется автоматически после поступления оплаты и считается оказанной в полном объёме с момента публикации карточки на карте. Возврат денежных средств осуществляется по обращению в службу поддержки в случае технической неисправности сервиса по вине Исполнителя, препятствующей отображению карточки.',
       offer4:
@@ -486,6 +487,8 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       checkingStatus: 'Проверяем оплату...',
       paymentPendingHint:
         'Платёж ещё обрабатывается Tribute. Подождите 10–30 секунд и нажмите снова или обновите страницу.',
+      commissionNotice:
+        'Внимание: при оплате платёжным шлюзом или вашим банком может взиматься дополнительная сервисная комиссия сверх суммы размещения.',
       loginRequiredForPaid:
         'Войдите через Telegram перед оплатой, чтобы соты автоматически закрепились за вашим аккаунтом',
       loginBtn: 'Войти',
@@ -696,7 +699,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       offer1:
         '1. Subject of Agreement: Provision of information services for technical placement and display of the Customer digital business card in the interactive online directory "Sota City" (https://sota-city-fin.pages.dev) for a term of 30 calendar days.',
       offer2:
-        '2. Price and Payment Order: Initial placement of 1 cell for 30 days — 100 ₽; renewal for 30 days — 150 ₽; trial period — 0 ₽ for 10 days (provided once per account). Payment is made via Tribute payment service (https://web.tribute.tg).',
+        '2. Price and Payment Order: Initial placement of 1 cell for 30 days — 100 ₽; renewal for 30 days — 150 ₽; trial period — 0 ₽ for 10 days (provided once per account). Payment is made via Tribute payment service (https://web.tribute.tg). An additional fee may be charged by the payment service or the User’s bank according to their tariffs when processing the payment.',
       offer3:
         '3. Service Provision and Refund: Service activates automatically upon payment and is deemed fully rendered once published on the map. Refunds are issued upon request to support in case of technical failure caused by the Provider preventing card display.',
       offer4:
@@ -809,6 +812,8 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       checkingStatus: 'Checking payment...',
       paymentPendingHint:
         'Payment is still being processed by Tribute. Wait 10–30 seconds and click again or refresh the page.',
+      commissionNotice:
+        'Note: an additional processing fee may be charged by the payment gateway or your bank on top of the placement amount.',
       loginRequiredForPaid:
         'Log in via Telegram before payment so cells are linked to your account',
       loginBtn: 'Log in',
